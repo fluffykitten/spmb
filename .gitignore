@@ -18,6 +18,8 @@ dist-ssr
 *.suo
 *.ntvs*
 .env
-server/node_modules
-server/.env
+.env.local
 uploads/
+backup*.json
+.wrangler/
+supabase/.temp/

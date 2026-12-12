@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { FileText, Download, Loader2, AlertCircle, CheckCircle, Info } from 'lucide-react';
 import { DocxTemplate, GenerationStatus, checkGenerationLimit, incrementGenerationCount, getApplicantData } from '../../lib/docxTemplateManager';
 import { generateAndDownloadDocx, getLetterheadConfig } from '../../lib/docxGenerator';
+import { DEFAULT_LAYOUT_CONFIG } from '../../lib/layoutConstants';
 import { mapApplicantDataToVariables, validateRequiredVariables, formatVariableForDisplay } from '../../lib/variableMapping';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
@@ -40,6 +41,10 @@ export const DocxTemplateCard: React.FC<DocxTemplateCardProps> = ({
     setGenerating(true);
 
     try {
+      if (!template.docx_template_url) {
+        throw new Error('File template belum tersedia. Hubungi admin.');
+      }
+
       const applicantData = await getApplicantData(user.id);
 
       if (!applicantData) {
@@ -48,7 +53,7 @@ export const DocxTemplateCard: React.FC<DocxTemplateCardProps> = ({
 
       const variables = mapApplicantDataToVariables(applicantData);
 
-      const validation = validateRequiredVariables(variables, template.docx_variables);
+      const validation = validateRequiredVariables(variables, template.docx_variables || []);
 
       if (!validation.valid && validation.missingVariables.length > 0) {
         const missingVarsDisplay = validation.missingVariables
@@ -67,10 +72,10 @@ export const DocxTemplateCard: React.FC<DocxTemplateCardProps> = ({
       const fileName = `${variables.nama_lengkap || 'Dokumen'}_${template.name}`.replace(/\s+/g, '_');
 
       const result = await generateAndDownloadDocx({
-        templateUrl: template.docx_template_url!,
+        templateUrl: template.docx_template_url,
         variables,
         letterheadConfig: letterheadConfig || undefined,
-        layoutConfig: template.docx_layout_config,
+        layoutConfig: { ...DEFAULT_LAYOUT_CONFIG, ...template.docx_layout_config },
         fileName
       });
 
@@ -153,7 +158,7 @@ export const DocxTemplateCard: React.FC<DocxTemplateCardProps> = ({
                 Format: DOCX (Word)
               </span>
               <span>
-                Variabel: {template.docx_variables.length}
+                Variabel: {(template.docx_variables || []).length}
               </span>
             </div>
 

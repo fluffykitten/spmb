@@ -4,12 +4,14 @@ import { Upload, FileText, X, Loader2, CheckCircle, AlertCircle } from 'lucide-r
 
 interface DocxTemplateUploaderProps {
   onFileSelect: (file: File) => Promise<void>;
+  onFileRemove?: () => void;
   loading?: boolean;
   error?: string | null;
 }
 
 export const DocxTemplateUploader: React.FC<DocxTemplateUploaderProps> = ({
   onFileSelect,
+  onFileRemove,
   loading = false,
   error = null
 }) => {
@@ -20,7 +22,7 @@ export const DocxTemplateUploader: React.FC<DocxTemplateUploaderProps> = ({
     const file = acceptedFiles[0];
     if (!file) return;
 
-    if (!file.name.endsWith('.docx')) {
+    if (!file.name.toLowerCase().endsWith('.docx')) {
       setStatus('error');
       return;
     }
@@ -54,6 +56,7 @@ export const DocxTemplateUploader: React.FC<DocxTemplateUploaderProps> = ({
   const handleRemove = () => {
     setSelectedFile(null);
     setStatus('idle');
+    onFileRemove?.();
   };
 
   const formatFileSize = (bytes: number): string => {
@@ -96,6 +99,7 @@ export const DocxTemplateUploader: React.FC<DocxTemplateUploaderProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={handleRemove}
             className="p-2 text-green-600 hover:bg-green-100 rounded-lg transition-colors"
             title="Hapus dan upload ulang"

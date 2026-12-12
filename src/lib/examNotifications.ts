@@ -1,52 +1,8 @@
 import { supabase } from './supabase';
 import { format } from 'date-fns';
+import { sendWhatsAppNotification } from './whatsappNotification';
 
-export interface SendNotificationParams {
-  phone: string;
-  templateKey: string;
-  variables: Record<string, any>;
-  applicantId?: string;
-}
-
-export async function sendWhatsAppNotification(params: SendNotificationParams): Promise<{ success: boolean; error?: string }> {
-  try {
-    console.log('[WhatsApp] Sending notification:', params.templateKey);
-
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) {
-      console.error('[WhatsApp] No active session');
-      return { success: false, error: 'No active session' };
-    }
-
-    const token = localStorage.getItem('auth_token') || localStorage.getItem('token') || session.access_token;
-    const apiUrl = `${import.meta.env.VITE_API_URL || 'http://localhost:3001'}/api/whatsapp/send`;
-
-    const response = await fetch(apiUrl, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(params),
-    });
-
-    const result = await response.json();
-
-    if (!response.ok || !result.success) {
-      console.error('[WhatsApp] Notification failed:', result.error);
-      return { success: false, error: result.error };
-    }
-
-    console.log('[WhatsApp] Notification sent successfully');
-    return { success: true };
-  } catch (error) {
-    console.error('[WhatsApp] Error sending notification:', error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    };
-  }
-}
+export { sendWhatsAppNotification };
 
 export async function sendExamSubmittedNotification(attemptId: string): Promise<{ success: boolean; error?: string }> {
   try {

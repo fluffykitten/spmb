@@ -33,10 +33,10 @@ export const parseDocxToHTML = async (file: File): Promise<string> => {
         "p[style-name='Subtitle'] => h2.subtitle:fresh",
       ],
       ignoreEmptyParagraphs: false,
-      convertImage: mammoth.images.inline((element) => {
-        return { src: element.read('base64').then((imageBuffer) => {
-          return `data:${element.contentType};base64,${imageBuffer}`;
-        })};
+      convertImage: mammoth.images.imgElement((element) => {
+        return element.read('base64').then((imageBuffer) => ({
+          src: `data:${element.contentType};base64,${imageBuffer}`
+        }));
       })
     }
   );

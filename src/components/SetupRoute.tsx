@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
+import { supabase } from '../lib/supabase';
 
 export const SetupRoute: React.FC = () => {
     const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
@@ -9,19 +10,13 @@ export const SetupRoute: React.FC = () => {
     useEffect(() => {
         const checkSetupStatus = async () => {
             try {
-                const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-                const response = await fetch(`${apiUrl}/api/auth/setup-status`);
-
-                if (!response.ok) {
-                    throw new Error('Failed to check setup status');
+                const { data, error } = await supabase.rpc('check_setup_needed');
+                if (error) {
+                    throw error;
                 }
-
-                const data = await response.json();
-                setNeedsSetup(data.needsSetup);
+                setNeedsSetup(Boolean(data));
             } catch (err) {
                 console.error("Error checking setup status:", err);
-                // On error, we assume false to not trap the user in setup on network errors
-                // or if the backend isn't ready.
                 setNeedsSetup(false);
             }
         };

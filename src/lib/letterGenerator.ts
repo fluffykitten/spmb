@@ -32,7 +32,7 @@ export const generateLetterNumber = async (
   const year = now.getFullYear();
   const month = now.getMonth() + 1;
 
-  const { data: counter, error: fetchError } = await supabase
+  const { data: counter } = await supabase
     .from('letter_number_counters')
     .select('*')
     .eq('template_id', templateId)
@@ -90,7 +90,7 @@ export const replaceVariables = (
   letterNumber: string
 ): string => {
   const dynamicData = applicantData.dynamic_data || {};
-  const profileData = applicantData.profiles || {};
+  const profileData: Record<string, any> = applicantData.profiles || {};
 
   const variables: Record<string, any> = {
     nama_lengkap: dynamicData.nama_lengkap || profileData.full_name || '',
@@ -280,7 +280,7 @@ export const generateCompleteHTML = (
 
 export const convertHTMLToPDF = async (
   html: string,
-  filename: string
+  _filename: string
 ): Promise<Blob> => {
   const PDF_MARGIN = 5;
   const CONTENT_WIDTH = 210 - PDF_MARGIN * 2;

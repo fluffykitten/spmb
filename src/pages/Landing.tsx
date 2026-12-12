@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import { HeroSlideshow } from '../components/HeroSlideshow';
@@ -49,6 +49,8 @@ interface SchoolConfig {
 export const Landing: React.FC = () => {
   const { user, profile } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isAdminPreview = profile?.role === 'admin' && searchParams.get('preview') === '1';
   const [slides, setSlides] = useState<Slide[]>([]);
   const [config, setConfig] = useState<SchoolConfig>({
     school_name: 'SMA Negeri 1 Jakarta',
@@ -73,12 +75,14 @@ export const Landing: React.FC = () => {
   useEffect(() => {
     if (user && profile) {
       if (profile.role === 'admin') {
-        navigate('/admin/dashboard');
+        if (!isAdminPreview) {
+          navigate('/admin/dashboard');
+        }
       } else {
         navigate('/student/dashboard');
       }
     }
-  }, [user, profile, navigate]);
+  }, [user, profile, navigate, isAdminPreview]);
 
   useEffect(() => {
     fetchData();

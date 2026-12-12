@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../contexts/AuthContext';
 import { DataTable, Column } from '../../components/shared/DataTable';
 import { ConfirmDialog } from '../../components/shared/ConfirmDialog';
-import { Plus, Edit2, Trash2, Key, Eye, EyeOff, Copy, Check } from 'lucide-react';
+import { Plus, Edit2, Trash2, Key, Eye, EyeOff, Copy, Check, AlertCircle } from 'lucide-react';
 
 interface User {
   id: string;
@@ -14,9 +15,39 @@ interface User {
   created_at: string;
 }
 
+const generateSecurePassword = (length = 12): string => {
+  const charset = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*';
+  const randomValues = new Uint32Array(length);
+  crypto.getRandomValues(randomValues);
+  let password = '';
+  for (let i = 0; i < length; i++) {
+    password += charset.charAt(randomValues[i] % charset.length);
+  }
+  return password;
+};
+
+const extractFunctionError = async (error: any, data: any): Promise<string> => {
+  if (data?.error) {
+    return String(data.error);
+  }
+  if (error?.context && typeof error.context.json === 'function') {
+    try {
+      const body = await error.context.json();
+      if (body?.error) {
+        return String(body.error);
+      }
+    } catch {
+      // Ignore JSON parse failure on non-JSON response
+    }
+  }
+  return error?.message || 'Unknown error';
+};
+
 export const UserManagement: React.FC = () => {
+  const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedRole, setSelectedRole] = useState<string>('all');
   const [createModal, setCreateModal] = useState(false);
   const [editModal, setEditModal] = useState<User | null>(null);
@@ -24,6 +55,10 @@ export const UserManagement: React.FC = () => {
   const [deleteDialog, setDeleteDialog] = useState<{ isOpen: boolean; userId: string | null }>({
     isOpen: false,
     userId: null
+  });
+  const [resetPasswordDialog, setResetPasswordDialog] = useState<{ isOpen: boolean; user: User | null }>({
+    isOpen: false,
+    user: null
   });
 
   useEffect(() => {
@@ -33,20 +68,21 @@ export const UserManagement: React.FC = () => {
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      console.log('[UserManagement] Fetching users via RPC...');
+      setErrorMsg(null);
       const { data, error } = await supabase.rpc('admin_get_all_profiles');
 
       if (error) {
-        console.error('[UserManagement] Error fetching users:', error);
         throw error;
       }
 
-      console.log('[UserManagement] Fetched users:', data?.length || 0);
       setUsers((data || []) as User[]);
     } catch (error: any) {
       console.error('[UserManagement] Exception fetching users:', error);
-      if (error.message?.includes('Admin only')) {
-        alert('Access denied. Admin privileges required.');
+      const message = error?.message || 'Failed to load users';
+      if (message.includes('Admin only') || message.includes('Forbidden')) {
+        setErrorMsg('Access denied. Admin privileges required.');
+      } else {
+        setErrorMsg('Failed to load users: ' + message);
       }
     } finally {
       setLoading(false);
@@ -55,29 +91,26 @@ export const UserManagement: React.FC = () => {
 
   const handleDelete = async (userId: string) => {
     try {
-      console.log('[UserManagement] Deleting user:', userId);
-      const { error } = await supabase.rpc('admin_delete_profile', {
-        target_user_id: userId
+      const { data, error } = await supabase.functions.invoke('admin-users', {
+        body: { action: 'delete', target_user_id: userId }
       });
 
-      if (error) {
-        console.error('[UserManagement] Delete error:', error);
-        throw error;
+      if (error || data?.error) {
+        throw new Error(await extractFunctionError(error, data));
       }
 
-      console.log('[UserManagement] User deleted successfully');
       await fetchUsers();
     } catch (error: any) {
       console.error('[UserManagement] Exception deleting user:', error);
-      // Refresh the list to remove stale data
       await fetchUsers();
 
-      if (error.message?.includes('Admin only')) {
+      const msg = error?.message || 'Unknown error';
+      if (msg.includes('Forbidden') || msg.includes('Admin')) {
         alert('Access denied. Admin privileges required.');
-      } else if (error.message?.includes('Cannot delete your own profile')) {
+      } else if (msg.includes('Cannot delete yourself')) {
         alert('You cannot delete your own account.');
       } else {
-        alert('Failed to delete user: ' + (error.message || 'Unknown error'));
+        alert('Failed to delete user: ' + msg);
       }
     } finally {
       setDeleteDialog({ isOpen: false, userId: null });
@@ -150,87 +183,84 @@ export const UserManagement: React.FC = () => {
     {
       key: 'actions',
       label: 'Actions',
-      render: (item) => (
-        <div className="flex items-center gap-2">
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              setEditModal(item);
-            }}
-            className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-            title="Edit"
-          >
-            <Edit2 className="h-4 w-4" />
-          </button>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              handleResetPassword(item);
-            }}
-            className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
-            title="Reset Password"
-          >
-            <Key className="h-4 w-4" />
-          </button>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              setDeleteDialog({ isOpen: true, userId: item.id });
-            }}
-            className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-            title="Delete"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
-        </div>
-      )
+      render: (item) => {
+        const isSelf = currentUser?.id === item.id;
+        return (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditModal(item);
+              }}
+              className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+              title="Edit"
+            >
+              <Edit2 className="h-4 w-4" />
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setResetPasswordDialog({ isOpen: true, user: item });
+              }}
+              disabled={isSelf}
+              className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              title={isSelf ? 'Cannot reset your own password here' : 'Reset Password'}
+            >
+              <Key className="h-4 w-4" />
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setDeleteDialog({ isOpen: true, userId: item.id });
+              }}
+              disabled={isSelf}
+              className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              title={isSelf ? 'Cannot delete your own account' : 'Delete'}
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        );
+      }
     }
   ];
 
   const handleResetPassword = async (user: User) => {
-    const newPassword = generatePassword();
+    const newPassword = generateSecurePassword();
 
     try {
-      const { data, error } = await supabase.rpc('admin_reset_user_password', {
-        target_user_id: user.id,
-        new_password: newPassword
+      const { data, error } = await supabase.functions.invoke('admin-users', {
+        body: {
+          action: 'reset_password',
+          target_user_id: user.id,
+          new_password: newPassword
+        }
       });
 
-      if (error) throw error;
+      if (error || data?.error) {
+        throw new Error(await extractFunctionError(error, data));
+      }
 
       if (data && data.success) {
-        setPasswordModal({ user, password: newPassword });
+        setPasswordModal({ user, password: data.new_password || newPassword });
       } else {
         throw new Error('Password reset failed');
       }
     } catch (error: any) {
       console.error('Error resetting password:', error);
+      const msg = error?.message || 'Unknown error';
 
-      // Refresh the list to remove stale data if user not found
-      if (error.message?.includes('not found')) {
+      if (msg.toLowerCase().includes('not found')) {
         await fetchUsers();
-      }
-
-      if (error.message?.includes('Admin privileges required')) {
-        alert('Access denied. Admin privileges required.');
-      } else if (error.message?.includes('Cannot reset your own password')) {
-        alert('You cannot reset your own password. Use the normal password change flow.');
-      } else if (error.message?.includes('not found')) {
         alert('User not found. The list has been refreshed.');
+      } else if (msg.includes('Forbidden') || msg.includes('Admin')) {
+        alert('Access denied. Admin privileges required.');
+      } else if (msg.includes('Cannot reset your own password')) {
+        alert('You cannot reset your own password. Use the normal password change flow.');
       } else {
-        alert('Failed to reset password: ' + (error.message || 'Unknown error'));
+        alert('Failed to reset password: ' + msg);
       }
     }
-  };
-
-  const generatePassword = (): string => {
-    const length = 10;
-    const charset = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*';
-    let password = '';
-    for (let i = 0; i < length; i++) {
-      password += charset.charAt(Math.floor(Math.random() * charset.length));
-    }
-    return password;
   };
 
   if (loading) {
@@ -243,10 +273,10 @@ export const UserManagement: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-slate-800">User Management</h2>
-          <p className="text-slate-600 mt-1">Manage all system users and monitor student progress</p>
+          <p className="text-slate-600 mt-1">Manage all system users and admin accounts</p>
         </div>
         <div className="flex gap-2">
           <button
@@ -266,7 +296,14 @@ export const UserManagement: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex gap-4">
+      {errorMsg && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-red-800">{errorMsg}</p>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-3">
         {[
           { key: 'all', label: 'All Users', count: users.length },
           { key: 'admin', label: 'Admins', count: users.filter(u => u.role === 'admin').length },
@@ -307,6 +344,20 @@ export const UserManagement: React.FC = () => {
         variant="danger"
       />
 
+      <ConfirmDialog
+        isOpen={resetPasswordDialog.isOpen}
+        onClose={() => setResetPasswordDialog({ isOpen: false, user: null })}
+        onConfirm={() => {
+          if (resetPasswordDialog.user) {
+            handleResetPassword(resetPasswordDialog.user);
+          }
+        }}
+        title="Reset Password"
+        message={`Reset password for ${resetPasswordDialog.user?.email || 'this user'}? Their existing password will immediately stop working.`}
+        confirmText="Reset Password"
+        variant="warning"
+      />
+
       {createModal && (
         <CreateUserModal
           onClose={() => setCreateModal(false)}
@@ -325,10 +376,8 @@ export const UserManagement: React.FC = () => {
       {editModal && (
         <EditUserModal
           user={editModal}
-          onClose={() => {
-            setEditModal(null);
-            fetchUsers();
-          }}
+          isSelf={currentUser?.id === editModal.id}
+          onClose={() => setEditModal(null)}
           onSuccess={() => {
             setEditModal(null);
             fetchUsers();
@@ -364,20 +413,19 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
   const [emailError, setEmailError] = useState<string | null>(null);
 
   const generateRandomPassword = () => {
-    const length = 10;
-    const charset = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*';
-    let pwd = '';
-    for (let i = 0; i < length; i++) {
-      pwd += charset.charAt(Math.floor(Math.random() * charset.length));
-    }
-    setPassword(pwd);
+    setPassword(generateSecurePassword());
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!email || !password || !fullName) {
+    if (!email.trim() || !password || !fullName.trim()) {
       alert('Email, password, and full name are required');
+      return;
+    }
+
+    if (password.length < 6) {
+      alert('Password must be at least 6 characters');
       return;
     }
 
@@ -389,66 +437,47 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
     setSaving(true);
 
     try {
-      console.log('[CreateUserModal] Creating user with:', { email, fullName, role, phone });
-
-      const token = localStorage.getItem('auth_token');
-      if (!token) {
-        throw new Error('Not authenticated');
-      }
-
-      const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-      const apiUrl = `${apiBase}/api/auth/admin-create-user`;
-
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+      const { data, error } = await supabase.functions.invoke('admin-users', {
+        body: {
+          action: 'create',
           email: email.toLowerCase().trim(),
           password: password,
           full_name: fullName.trim(),
           role: role,
           phone: phone?.trim() || null
-        })
+        }
       });
 
-      const data = await response.json();
-
-      console.log('[CreateUserModal] Response:', { status: response.status, data });
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to create user');
+      if (error || data?.error) {
+        throw new Error(await extractFunctionError(error, data));
       }
 
       if (data && data.success) {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-
         const newUser: User = {
           id: data.user_id,
           email: data.email,
           full_name: data.full_name,
           role: data.role,
-          phone: phone || null,
+          phone: phone.trim() || null,
           is_active: true,
           created_at: new Date().toISOString()
         };
 
-        console.log('[CreateUserModal] User created successfully:', newUser);
         onPasswordGenerated(newUser, password);
       } else {
         throw new Error(data?.error || 'Failed to create user');
       }
     } catch (error: any) {
       console.error('Error creating user:', error);
+      const msg = error?.message || 'Unknown error';
+      const lower = msg.toLowerCase();
 
-      if (error.message?.includes('already exists')) {
+      if (lower.includes('already exists') || lower.includes('already been registered') || lower.includes('already registered')) {
         setEmailError('A user with this email already exists');
-      } else if (error.message?.includes('Admin only') || error.message?.includes('Only admins')) {
+      } else if (msg.includes('Forbidden') || msg.includes('Admin')) {
         alert('Access denied. Admin privileges required.');
       } else {
-        alert('Failed to create user: ' + (error.message || 'Unknown error'));
+        alert('Failed to create user: ' + msg);
       }
     } finally {
       setSaving(false);
@@ -480,7 +509,10 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
               <input
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (emailError) setEmailError(null);
+                }}
                 className={`w-full px-4 py-2 border rounded-lg focus:ring-2 outline-none ${emailError
                   ? 'border-red-300 focus:ring-red-500'
                   : 'border-slate-300 focus:ring-blue-500'
@@ -523,6 +555,8 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  minLength={6}
+                  placeholder="Minimal 6 karakter"
                   className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none pr-10"
                   required
                 />
@@ -569,11 +603,12 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
 
 interface EditUserModalProps {
   user: User;
+  isSelf: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }
 
-const EditUserModal: React.FC<EditUserModalProps> = ({ user, onClose, onSuccess }) => {
+const EditUserModal: React.FC<EditUserModalProps> = ({ user, isSelf, onClose, onSuccess }) => {
   const [fullName, setFullName] = useState(user.full_name);
   const [phone, setPhone] = useState(user.phone || '');
   const [role, setRole] = useState(user.role);
@@ -585,32 +620,31 @@ const EditUserModal: React.FC<EditUserModalProps> = ({ user, onClose, onSuccess 
     setSaving(true);
 
     try {
-      console.log('[EditUserModal] Updating user:', user.id);
       const { error } = await supabase.rpc('admin_update_profile', {
         target_user_id: user.id,
-        new_full_name: fullName,
+        new_full_name: fullName.trim(),
         new_email: user.email,
+        new_phone: phone.trim(),
         new_role: role,
         new_is_active: isActive
       });
 
       if (error) {
-        console.error('[EditUserModal] Update error:', error);
         throw error;
       }
 
-      console.log('[EditUserModal] User updated successfully');
       onSuccess();
     } catch (error: any) {
       console.error('[EditUserModal] Exception updating user:', error);
+      const msg = error?.message || 'Unknown error';
 
-      if (error.message?.includes('Admin only')) {
+      if (msg.includes('Admin only') || msg.includes('Forbidden')) {
         alert('Access denied. Admin privileges required.');
-      } else if (error.message?.includes('not found')) {
-        alert('User not found. The user may have been deleted. Closing and refreshing...');
-        onClose();
+      } else if (msg.toLowerCase().includes('not found')) {
+        alert('User not found. The user may have been deleted.');
+        onSuccess();
       } else {
-        alert('Failed to update user: ' + (error.message || 'Unknown error'));
+        alert('Failed to update user: ' + msg);
       }
     } finally {
       setSaving(false);
@@ -651,7 +685,8 @@ const EditUserModal: React.FC<EditUserModalProps> = ({ user, onClose, onSuccess 
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as 'admin' | 'student')}
-              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+              disabled={isSelf}
+              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
             >
               <option value="student">Student</option>
               <option value="admin">Admin</option>
@@ -664,10 +699,17 @@ const EditUserModal: React.FC<EditUserModalProps> = ({ user, onClose, onSuccess 
               id="is_active"
               checked={isActive}
               onChange={(e) => setIsActive(e.target.checked)}
-              className="h-4 w-4 text-blue-600 border-slate-300 rounded"
+              disabled={isSelf}
+              className="h-4 w-4 text-blue-600 border-slate-300 rounded disabled:opacity-50 disabled:cursor-not-allowed"
             />
             <label htmlFor="is_active" className="text-sm font-medium text-slate-700">Active Account</label>
           </div>
+
+          {isSelf && (
+            <p className="text-xs text-slate-500">
+              You cannot change your own admin role or deactivate your own account.
+            </p>
+          )}
 
           <div className="pt-4 flex gap-3">
             <button

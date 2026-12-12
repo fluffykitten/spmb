@@ -30,7 +30,7 @@ interface QuestionOption {
   question_id: string;
   option_text: string;
   option_image: string | null;
-  is_correct: boolean;
+  is_correct?: boolean;
   order_index: number;
 }
 
@@ -59,7 +59,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
   const [timeRemaining, setTimeRemaining] = useState(0);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [, setIsFullscreen] = useState(false);
   const [showInstructions, setShowInstructions] = useState(true);
   const [proctoringWarnings, setProctoringWarnings] = useState(0);
 
@@ -68,6 +68,8 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
   const lastSaveRef = useRef<Date>(new Date());
   const examRef = useRef<Exam | null>(null);
   const attemptIdRef = useRef<string | null>(null);
+  const answersRef = useRef<Record<string, Answer>>({});
+  const timeRemainingRef = useRef<number>(0);
   const showInstructionsRef = useRef(true);
   const isCompletingExamRef = useRef(false);
 
@@ -78,6 +80,14 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
   useEffect(() => {
     attemptIdRef.current = attemptId;
   }, [attemptId]);
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
+
+  useEffect(() => {
+    timeRemainingRef.current = timeRemaining;
+  }, [timeRemaining]);
 
   useEffect(() => {
     showInstructionsRef.current = showInstructions;
@@ -149,7 +159,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
         const questionIds = processedQuestions.map(q => q.id);
         const { data: optionsData, error: optionsError } = await supabase
           .from('exam_question_options')
-          .select('*')
+          .select('id, question_id, option_text, option_image, order_index')
           .in('question_id', questionIds)
           .order('order_index', { ascending: true });
 
@@ -187,14 +197,22 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
     try {
       console.log('Starting exam with token_id:', tokenId);
 
+      const { count: existingAttemptsCount } = await supabase
+        .from('exam_attempts')
+        .select('*', { count: 'exact', head: true })
+        .eq('exam_id', examId)
+        .eq('applicant_id', applicantId);
+
+      const initialDuration = exam?.duration_minutes ? exam.duration_minutes * 60 : 3600;
+
       const { data: attemptData, error: attemptError } = await supabase
         .from('exam_attempts')
         .insert({
           exam_id: examId,
           applicant_id: applicantId,
-          attempt_number: 1,
+          attempt_number: (existingAttemptsCount || 0) + 1,
           status: 'in_progress',
-          time_remaining_seconds: exam?.duration_minutes ? exam.duration_minutes * 60 : 3600,
+          time_remaining_seconds: initialDuration,
           ip_address: null,
           user_agent: navigator.userAgent,
           token_id: tokenId
@@ -207,6 +225,8 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
         throw attemptError;
       }
       console.log('Exam attempt created:', attemptData.id);
+      attemptIdRef.current = attemptData.id;
+      timeRemainingRef.current = initialDuration;
       setAttemptId(attemptData.id);
 
       if (exam?.require_fullscreen) {
@@ -236,7 +256,8 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
   };
 
   const autoSaveAnswers = async (force = false) => {
-    if (!attemptId) return;
+    const activeAttemptId = attemptIdRef.current;
+    if (!activeAttemptId) return;
 
     const now = new Date();
     if (!force && now.getTime() - lastSaveRef.current.getTime() < 15000) {
@@ -245,8 +266,8 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
     }
 
     try {
-      const answersToSave = Object.entries(answers).map(([questionId, answer]) => ({
-        attempt_id: attemptId,
+      const answersToSave = Object.entries(answersRef.current).map(([questionId, answer]) => ({
+        attempt_id: activeAttemptId,
         question_id: questionId,
         selected_option_id: answer.selected_option_id || null,
         essay_answer: answer.essay_answer || null,
@@ -256,23 +277,21 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
       console.log('Saving answers:', answersToSave.length, 'questions');
 
       if (answersToSave.length > 0) {
-        for (const answer of answersToSave) {
-          const { error } = await supabase
-            .from('exam_answers')
-            .upsert(answer, {
-              onConflict: 'attempt_id,question_id'
-            });
+        const { error } = await supabase
+          .from('exam_answers')
+          .upsert(answersToSave, {
+            onConflict: 'attempt_id,question_id'
+          });
 
-          if (error) {
-            console.error('Error saving answer:', error);
-            throw error;
-          }
+        if (error) {
+          console.error('Error saving answers:', error);
+          throw error;
         }
 
         await supabase
           .from('exam_attempts')
-          .update({ time_remaining_seconds: timeRemaining })
-          .eq('id', attemptId);
+          .update({ time_remaining_seconds: timeRemainingRef.current })
+          .eq('id', activeAttemptId);
 
         lastSaveRef.current = now;
         console.log('Successfully saved', answersToSave.length, 'answers at', now.toLocaleTimeString());
@@ -286,20 +305,22 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
   };
 
   const handleSubmitExam = async (isTimeout = false) => {
-    if (!attemptId) {
+    const activeAttemptId = attemptIdRef.current;
+    if (!activeAttemptId) {
       console.error('No attempt ID found');
       return;
     }
 
+    const currentAnswers = answersRef.current;
     console.log('=== STARTING EXAM SUBMISSION ===');
-    console.log('Attempt ID:', attemptId);
+    console.log('Attempt ID:', activeAttemptId);
     console.log('Is Timeout:', isTimeout);
-    console.log('Total answers:', Object.keys(answers).length);
+    console.log('Total answers:', Object.keys(currentAnswers).length);
 
     if (!isTimeout) {
-      const unanswered = questions.filter(q => !answers[q.id] ||
-        (q.question_type !== 'essay' && !answers[q.id].selected_option_id) ||
-        (q.question_type === 'essay' && !answers[q.id].essay_answer?.trim())
+      const unanswered = questions.filter(q => !currentAnswers[q.id] ||
+        (q.question_type !== 'essay' && !currentAnswers[q.id].selected_option_id) ||
+        (q.question_type === 'essay' && !currentAnswers[q.id].essay_answer?.trim())
       ).length;
 
       console.log('Unanswered questions:', unanswered);
@@ -353,9 +374,9 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
         .update({
           status: 'completed',
           submitted_at: new Date().toISOString(),
-          time_remaining_seconds: timeRemaining
+          time_remaining_seconds: timeRemainingRef.current
         })
-        .eq('id', attemptId);
+        .eq('id', activeAttemptId);
 
       if (updateError) {
         console.error('Error updating attempt:', updateError);
@@ -363,7 +384,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
       }
 
       console.log('Calculating exam result...');
-      const { error: calcError } = await supabase.rpc('calculate_exam_result', { p_attempt_id: attemptId });
+      const { error: calcError } = await supabase.rpc('calculate_exam_result', { p_attempt_id: activeAttemptId });
 
       if (calcError) {
         console.error('Error calculating result:', calcError);
@@ -372,7 +393,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
 
       console.log('=== EXAM SUBMISSION COMPLETED ===');
 
-      sendExamSubmittedNotification(attemptId).then(result => {
+      sendExamSubmittedNotification(activeAttemptId).then(result => {
         if (result.success) {
           console.log('WhatsApp notification sent successfully');
         } else {
@@ -491,7 +512,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
     alert('Peringatan: Copy tidak diperbolehkan selama ujian! Aktivitas ini telah dicatat.');
   }, [logProctoringEvent]);
 
-  const handlePaste = useCallback((e: Event) => {
+  const handlePaste = useCallback(() => {
     console.log('[Proctoring] Paste attempt detected');
     logProctoringEvent('paste_attempt', { timestamp: new Date().toISOString() });
     alert('Peringatan: Aktivitas paste terdeteksi! Aktivitas ini telah dicatat.');

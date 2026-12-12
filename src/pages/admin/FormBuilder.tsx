@@ -2,14 +2,46 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { FormBuilder as FormBuilderComponent } from '../../components/admin/FormBuilder';
 import { FormField, defaultFormSchema } from '../../lib/defaultFormSchema';
-import { Save, Upload, Download, RotateCcw, Eye, Edit3, FileCode } from 'lucide-react';
+import { Save, Upload, Download, RotateCcw, Edit3, FileCode, AlertCircle } from 'lucide-react';
+
+const ALLOWED_FIELD_TYPES = new Set<FormField['type']>([
+  'text',
+  'email',
+  'number',
+  'textarea',
+  'select',
+  'date',
+  'tel',
+  'radio',
+  'image',
+  'separator'
+]);
+
+const validateImportedSchema = (raw: unknown): raw is FormField[] => {
+  if (!Array.isArray(raw) || raw.length === 0) return false;
+  const seenNames = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') return false;
+    const f = item as Record<string, unknown>;
+    if (typeof f.name !== 'string' || !f.name.trim()) return false;
+    if (typeof f.label !== 'string' || !f.label.trim()) return false;
+    if (typeof f.type !== 'string' || !ALLOWED_FIELD_TYPES.has(f.type as FormField['type'])) {
+      return false;
+    }
+    if (seenNames.has(f.name.trim())) return false;
+    seenNames.add(f.name.trim());
+  }
+  return true;
+};
 
 export const FormBuilderPage: React.FC = () => {
   const [formSchema, setFormSchema] = useState<FormField[]>(defaultFormSchema);
+  const [schemaResetKey, setSchemaResetKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     fetchFormSchema();
@@ -18,6 +50,7 @@ export const FormBuilderPage: React.FC = () => {
   const fetchFormSchema = async () => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const { data, error } = await supabase
         .from('form_schemas')
         .select('*')
@@ -30,40 +63,47 @@ export const FormBuilderPage: React.FC = () => {
       if (data && data.fields) {
         setFormSchema(data.fields as FormField[]);
         setLastSaved(new Date(data.updated_at));
+        setSchemaResetKey((k) => k + 1);
       }
     } catch (error) {
       console.error('Error fetching form schema:', error);
+      setErrorMsg(
+        'Gagal memuat form schema dari database: ' +
+          (error as Error).message +
+          '. Jangan simpan sebelum data berhasil dimuat ulang agar schema aktif tidak tertimpa.'
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSchemaChange = (schema: FormField[]) => {
-    setFormSchema(schema);
-    setHasChanges(true);
-  };
-
   const handleSave = async (schema: FormField[]) => {
     try {
       setSaving(true);
+      setErrorMsg(null);
 
-      const { data: existing } = await supabase
+      const { data: existing, error: fetchError } = await supabase
         .from('form_schemas')
-        .select('id')
+        .select('id, version')
         .eq('name', 'application_form')
         .eq('is_active', true)
         .maybeSingle();
 
+      if (fetchError) throw fetchError;
+
       if (existing) {
-        await supabase
+        const { error: updateError } = await supabase
           .from('form_schemas')
           .update({
             fields: schema,
+            version: (existing.version || 1) + 1,
             updated_at: new Date().toISOString()
           })
           .eq('id', existing.id);
+
+        if (updateError) throw updateError;
       } else {
-        await supabase
+        const { error: insertError } = await supabase
           .from('form_schemas')
           .insert({
             name: 'application_form',
@@ -71,6 +111,8 @@ export const FormBuilderPage: React.FC = () => {
             is_active: true,
             version: 1
           });
+
+        if (insertError) throw insertError;
       }
 
       setFormSchema(schema);
@@ -79,7 +121,9 @@ export const FormBuilderPage: React.FC = () => {
       alert('Form schema berhasil disimpan!');
     } catch (error) {
       console.error('Error saving form schema:', error);
-      alert('Gagal menyimpan form schema: ' + (error as Error).message);
+      const message = 'Gagal menyimpan form schema: ' + (error as Error).message;
+      setErrorMsg(message);
+      alert(message);
     } finally {
       setSaving(false);
     }
@@ -108,12 +152,13 @@ export const FormBuilderPage: React.FC = () => {
       reader.onload = (event) => {
         try {
           const schema = JSON.parse(event.target?.result as string);
-          if (Array.isArray(schema)) {
+          if (validateImportedSchema(schema)) {
             setFormSchema(schema);
+            setSchemaResetKey((k) => k + 1);
             setHasChanges(true);
-            alert('Schema berhasil diimport!');
+            alert('Schema berhasil diimport! Klik "Simpan Sekarang" untuk menyimpan ke database.');
           } else {
-            alert('Format file tidak valid!');
+            alert('Format file schema tidak valid atau terdapat nama field duplikat!');
           }
         } catch (error) {
           alert('Gagal membaca file: ' + (error as Error).message);
@@ -126,7 +171,8 @@ export const FormBuilderPage: React.FC = () => {
 
   const handleReset = async () => {
     if (!confirm('Reset ke default schema? Perubahan yang belum disimpan akan hilang.')) return;
-    setFormSchema(defaultFormSchema);
+    setFormSchema(defaultFormSchema.map((f) => ({ ...f })));
+    setSchemaResetKey((k) => k + 1);
     setHasChanges(true);
   };
 
@@ -140,7 +186,7 @@ export const FormBuilderPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-slate-800">Form Builder</h2>
           <p className="text-slate-600 mt-1">
@@ -177,6 +223,22 @@ export const FormBuilderPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+            <p className="text-sm text-red-800">{errorMsg}</p>
+          </div>
+          <button
+            type="button"
+            onClick={fetchFormSchema}
+            className="px-3 py-1.5 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700 transition-colors flex-shrink-0"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
 
       {hasChanges && (
         <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex items-center justify-between">
@@ -231,8 +293,14 @@ export const FormBuilderPage: React.FC = () => {
       </div>
 
       <FormBuilderComponent
+        key={schemaResetKey}
         initialSchema={formSchema}
+        onChange={(nextSchema) => {
+          setFormSchema(nextSchema);
+          setHasChanges(true);
+        }}
         onSave={handleSave}
+        saving={saving}
       />
 
       {saving && (

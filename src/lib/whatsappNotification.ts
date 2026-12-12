@@ -69,7 +69,7 @@ export async function isWhatsAppEnabled(): Promise<boolean> {
       return false;
     }
 
-    return data.value === true;
+    return data.value === true || data.value === 'true';
   } catch (error) {
     console.error('Error checking WhatsApp enabled status:', error);
     return false;
@@ -133,15 +133,6 @@ export async function sendWhatsAppNotification(params: WhatsAppNotificationParam
   error?: string;
 }> {
   try {
-    const enabled = await isWhatsAppEnabled();
-    if (!enabled) {
-      console.log('WhatsApp notifications are disabled');
-      return {
-        success: false,
-        message: 'WhatsApp notifications are currently disabled'
-      };
-    }
-
     let targetPhone = params.phone;
 
     // Override phone number if applicantId is provided to ensure we always 
@@ -187,43 +178,35 @@ export async function sendWhatsAppNotification(params: WhatsAppNotificationParam
       };
     }
 
-    const token = localStorage.getItem('auth_token');
-    if (!token) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) {
       return {
         success: false,
         error: 'Not authenticated'
       };
     }
 
-    const apiUrl = `${import.meta.env.VITE_API_URL || 'http://localhost:3001'}/api/whatsapp/send`;
-
-    const response = await fetch(apiUrl, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+    const { data: result, error: fnError } = await supabase.functions.invoke('send-whatsapp', {
+      body: {
+        mode: 'single',
         phone: formattedPhone,
         templateKey: params.templateKey,
         variables: params.variables,
         applicantId: params.applicantId,
-      }),
+      },
     });
 
-    const result = await response.json();
-
-    if (!response.ok) {
+    if (fnError) {
       return {
         success: false,
-        error: result.error || 'Failed to send WhatsApp notification'
+        error: fnError.message || 'Failed to send WhatsApp notification'
       };
     }
 
     return {
-      success: result.success,
-      message: result.message,
-      error: result.error
+      success: Boolean(result?.success),
+      message: result?.message,
+      error: result?.error
     };
   } catch (error) {
     console.error('Error sending WhatsApp notification:', error);
@@ -246,32 +229,28 @@ export async function sendWhatsAppGroupNotification(params: WhatsAppGroupNotific
   error?: string;
 }> {
   try {
-    const token = localStorage.getItem('auth_token');
-    if (!token) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) {
       return { success: false, error: 'Not authenticated' };
     }
 
-    const apiUrl = `${import.meta.env.VITE_API_URL || 'http://localhost:3001'}/api/whatsapp/send-group`;
-
-    const response = await fetch(apiUrl, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+    const { data: result, error: fnError } = await supabase.functions.invoke('send-whatsapp', {
+      body: {
+        mode: 'group',
         templateKey: params.templateKey,
         variables: params.variables,
         message: params.message,
-      }),
+      },
     });
 
-    const result = await response.json();
+    if (fnError) {
+      return { success: false, error: fnError.message };
+    }
 
     return {
-      success: result.success || false,
-      message: result.message,
-      error: result.error,
+      success: Boolean(result?.success),
+      message: result?.message,
+      error: result?.error,
     };
   } catch (error) {
     console.error('Error sending group notification:', error);
@@ -404,6 +383,29 @@ export async function retryFailedNotification(logId: string): Promise<{
       .from('whatsapp_logs')
       .update({ retry_count: log.retry_count + 1 })
       .eq('id', logId);
+
+    if (log.message_body) {
+      const { data: result, error: fnError } = await supabase.functions.invoke('send-whatsapp', {
+        body: {
+          mode: 'single',
+          phone,
+          templateKey,
+          message: log.message_body,
+          applicantId: applicantId || undefined,
+          recipientName: log.recipient_name || undefined,
+        },
+      });
+
+      if (fnError) {
+        return { success: false, error: fnError.message || 'Failed to retry notification' };
+      }
+
+      return {
+        success: Boolean(result?.success),
+        message: result?.message,
+        error: result?.error,
+      };
+    }
 
     return await sendWhatsAppNotification({
       phone,

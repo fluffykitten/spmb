@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Plus, Edit2, Trash2, ChevronDown, ChevronRight, GripVertical, BookOpen, Save, X, HelpCircle } from 'lucide-react';
+import { supabase } from '../../lib/supabase';
 
 interface Criteria {
     id: string;
@@ -22,25 +23,6 @@ interface Question {
     is_active: boolean;
 }
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-
-function getToken() {
-    return localStorage.getItem('auth_token') || '';
-}
-
-async function apiFetch(path: string, options: RequestInit = {}) {
-    const res = await fetch(`${API_BASE}${path}`, {
-        ...options,
-        headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${getToken()}`,
-            ...options.headers,
-        },
-    });
-    if (!res.ok) throw new Error(`API error: ${res.status}`);
-    return res.json();
-}
-
 export default function InterviewCriteriaSettings() {
     const [criteria, setCriteria] = useState<Criteria[]>([]);
     const [questions, setQuestions] = useState<Question[]>([]);
@@ -55,9 +37,11 @@ export default function InterviewCriteriaSettings() {
         try {
             setLoading(true);
             const [criteriaRes, questionsRes] = await Promise.all([
-                apiFetch('/api/wawancara/criteria/all'),
-                apiFetch('/api/wawancara/questions'),
+                supabase.from('wawancara_criteria').select('*').order('sort_order', { ascending: true }),
+                supabase.from('wawancara_question_bank').select('*').order('sort_order', { ascending: true }),
             ]);
+            if (criteriaRes.error) throw criteriaRes.error;
+            if (questionsRes.error) throw questionsRes.error;
             setCriteria(criteriaRes.data || []);
             setQuestions(questionsRes.data || []);
         } catch (err) {
@@ -79,10 +63,20 @@ export default function InterviewCriteriaSettings() {
 
     const handleSaveCriteria = async (data: Partial<Criteria>, isNew: boolean) => {
         try {
+            const payload = {
+                name: data.name,
+                description: data.description || '',
+                weight: data.weight || 5,
+                scoring_rubric: data.scoring_rubric || '',
+                sort_order: data.sort_order || 0,
+                is_active: data.is_active !== false,
+            };
             if (isNew) {
-                await apiFetch('/api/wawancara/criteria', { method: 'POST', body: JSON.stringify(data) });
+                const { error } = await supabase.from('wawancara_criteria').insert(payload);
+                if (error) throw error;
             } else {
-                await apiFetch(`/api/wawancara/criteria/${data.id}`, { method: 'PUT', body: JSON.stringify(data) });
+                const { error } = await supabase.from('wawancara_criteria').update(payload).eq('id', data.id);
+                if (error) throw error;
             }
             setEditingCriteria(null);
             setShowNewCriteria(false);
@@ -95,7 +89,8 @@ export default function InterviewCriteriaSettings() {
     const handleDeleteCriteria = async (id: string) => {
         if (!confirm('Hapus kriteria ini beserta semua pertanyaan di dalamnya?')) return;
         try {
-            await apiFetch(`/api/wawancara/criteria/${id}`, { method: 'DELETE' });
+            const { error } = await supabase.from('wawancara_criteria').delete().eq('id', id);
+            if (error) throw error;
             await loadData();
         } catch (err) {
             console.error('Delete criteria error:', err);
@@ -104,10 +99,21 @@ export default function InterviewCriteriaSettings() {
 
     const handleSaveQuestion = async (data: Partial<Question>, isNew: boolean) => {
         try {
+            const payload = {
+                criteria_id: data.criteria_id,
+                question_text: data.question_text,
+                answer_guide: data.answer_guide || '',
+                ai_rubric: data.ai_rubric || '',
+                scoring_rubric: data.scoring_rubric || '',
+                sort_order: data.sort_order || 0,
+                is_active: data.is_active !== false,
+            };
             if (isNew) {
-                await apiFetch('/api/wawancara/questions', { method: 'POST', body: JSON.stringify(data) });
+                const { error } = await supabase.from('wawancara_question_bank').insert(payload);
+                if (error) throw error;
             } else {
-                await apiFetch(`/api/wawancara/questions/${data.id}`, { method: 'PUT', body: JSON.stringify(data) });
+                const { error } = await supabase.from('wawancara_question_bank').update(payload).eq('id', data.id);
+                if (error) throw error;
             }
             setEditingQuestion(null);
             setShowNewQuestion(null);
@@ -120,7 +126,8 @@ export default function InterviewCriteriaSettings() {
     const handleDeleteQuestion = async (id: string) => {
         if (!confirm('Hapus pertanyaan ini?')) return;
         try {
-            await apiFetch(`/api/wawancara/questions/${id}`, { method: 'DELETE' });
+            const { error } = await supabase.from('wawancara_question_bank').delete().eq('id', id);
+            if (error) throw error;
             await loadData();
         } catch (err) {
             console.error('Delete question error:', err);

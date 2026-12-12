@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Edit2, Trash2, CheckCircle, Calendar, AlertCircle } from 'lucide-react';
 import { useAcademicYear } from '../../contexts/AcademicYearContext';
 import { ConfirmDialog } from '../../components/shared/ConfirmDialog';
+import { supabase } from '../../lib/supabase';
 
 interface AcademicYear {
     id: string;
@@ -18,25 +19,6 @@ interface FormData {
     code: string;
     start_date: string;
     end_date: string;
-}
-
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-
-function getToken() {
-    return localStorage.getItem('auth_token');
-}
-
-async function apiFetch(path: string, options: RequestInit = {}) {
-    const token = getToken();
-    const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-    };
-    const resp = await fetch(`${API_BASE}${path}`, {
-        ...options,
-        headers: { ...headers, ...(options.headers as Record<string, string> || {}) },
-    });
-    return resp.json();
 }
 
 export const AcademicYearManagement: React.FC = () => {
@@ -74,19 +56,25 @@ export const AcademicYearManagement: React.FC = () => {
         }
 
         try {
+            const payload = {
+                name: formData.name.trim(),
+                code: formData.code.trim(),
+                start_date: formData.start_date || null,
+                end_date: formData.end_date || null,
+            };
+
             if (editingId) {
-                const result = await apiFetch(`/api/academic-years/${editingId}`, {
-                    method: 'PUT',
-                    body: JSON.stringify(formData),
-                });
-                if (result.error) throw new Error(result.error);
+                const { error } = await supabase
+                    .from('academic_years')
+                    .update({ ...payload, updated_at: new Date().toISOString() })
+                    .eq('id', editingId);
+                if (error) throw error;
                 setMessage({ type: 'success', text: 'Tahun pelajaran berhasil diperbarui' });
             } else {
-                const result = await apiFetch('/api/academic-years', {
-                    method: 'POST',
-                    body: JSON.stringify(formData),
-                });
-                if (result.error) throw new Error(result.error);
+                const { error } = await supabase
+                    .from('academic_years')
+                    .insert({ ...payload, is_active: false });
+                if (error) throw error;
                 setMessage({ type: 'success', text: 'Tahun pelajaran berhasil dibuat' });
             }
             resetForm();
@@ -115,8 +103,20 @@ export const AcademicYearManagement: React.FC = () => {
             message: 'Apakah Anda yakin ingin menghapus tahun pelajaran ini? Tindakan ini tidak dapat dibatalkan.',
             onConfirm: async () => {
                 try {
-                    const result = await apiFetch(`/api/academic-years/${id}`, { method: 'DELETE' });
-                    if (result.error) throw new Error(result.error);
+                    const [{ count: appCount }, { count: batchCount }] = await Promise.all([
+                        supabase.from('applicants').select('*', { count: 'exact', head: true }).eq('academic_year_id', id),
+                        supabase.from('registration_batches').select('*', { count: 'exact', head: true }).eq('academic_year_id', id),
+                    ]);
+
+                    if ((appCount || 0) > 0) {
+                        throw new Error('Tidak dapat menghapus: masih ada pendaftar di tahun pelajaran ini');
+                    }
+                    if ((batchCount || 0) > 0) {
+                        throw new Error('Tidak dapat menghapus: masih ada gelombang pendaftaran di tahun pelajaran ini');
+                    }
+
+                    const { error } = await supabase.from('academic_years').delete().eq('id', id);
+                    if (error) throw error;
                     setMessage({ type: 'success', text: 'Tahun pelajaran berhasil dihapus' });
                     await refreshYears();
                 } catch (err: any) {
@@ -135,8 +135,8 @@ export const AcademicYearManagement: React.FC = () => {
             message: 'Mengaktifkan tahun pelajaran ini akan menonaktifkan tahun pelajaran lainnya. Semua pendaftaran baru akan menggunakan tahun pelajaran ini. Lanjutkan?',
             onConfirm: async () => {
                 try {
-                    const result = await apiFetch(`/api/academic-years/${id}/activate`, { method: 'PUT' });
-                    if (result.error) throw new Error(result.error);
+                    const { error } = await supabase.rpc('activate_academic_year', { p_year_id: id });
+                    if (error) throw error;
                     setMessage({ type: 'success', text: 'Tahun pelajaran berhasil diaktifkan' });
                     setSelectedYearId(id);
                     await refreshYears();

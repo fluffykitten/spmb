@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { uploadDocxTemplate } from '../../lib/docxTemplateManager';
+import { uploadDocxTemplate, deleteDocxTemplateFile } from '../../lib/docxTemplateManager';
 import { DocxTemplateUploader } from './DocxTemplateUploader';
 import { DocumentLayoutConfigurator } from './DocumentLayoutConfigurator';
 import { X, Save, Loader2, ChevronRight, ChevronLeft } from 'lucide-react';
@@ -9,7 +9,7 @@ import { DEFAULT_LAYOUT_CONFIG, DocxLayoutConfig } from '../../lib/layoutConstan
 
 interface DocxTemplateWizardProps {
   onClose: () => void;
-  onSave: () => void;
+  onSave: () => Promise<void> | void;
   template?: any;
 }
 
@@ -61,13 +61,14 @@ export const DocxTemplateWizard: React.FC<DocxTemplateWizardProps> = ({
     } catch (error) {
       console.error('Error processing file:', error);
       alert('Gagal membaca file DOCX. Pastikan file adalah dokumen DOCX yang valid.');
+      throw error;
     } finally {
       setUploading(false);
     }
   };
 
   const handleSave = async () => {
-    if (!templateData.name || (!templateData.docx_file && !template?.docx_template_url)) {
+    if (!templateData.name.trim() || (!templateData.docx_file && !template?.docx_template_url)) {
       alert('Mohon lengkapi semua field yang wajib diisi (Nama dan File Template)');
       return;
     }
@@ -78,18 +79,21 @@ export const DocxTemplateWizard: React.FC<DocxTemplateWizardProps> = ({
     }
 
     setSaving(true);
+    let uploadedNewPath: string | null = null;
+    const previousPath: string | null = template?.docx_template_url || null;
 
     try {
-      let docxUrl = template?.docx_template_url;
+      let docxUrl = previousPath;
 
       if (templateData.docx_file) {
         const tempId = template?.id || crypto.randomUUID();
         const uploadResult = await uploadDocxTemplate(templateData.docx_file, tempId);
 
-        if (!uploadResult.success) {
+        if (!uploadResult.success || !uploadResult.url) {
           throw new Error(uploadResult.error || 'Gagal mengupload file template ke storage');
         }
 
+        uploadedNewPath = uploadResult.url;
         docxUrl = uploadResult.url;
       }
 
@@ -98,8 +102,8 @@ export const DocxTemplateWizard: React.FC<DocxTemplateWizardProps> = ({
       }
 
       const templatePayload = {
-        name: templateData.name,
-        description: templateData.description || null,
+        name: templateData.name.trim(),
+        description: templateData.description.trim() || null,
         template_format: 'docx' as const,
         template_type: templateData.template_type,
         docx_template_url: docxUrl,
@@ -109,7 +113,7 @@ export const DocxTemplateWizard: React.FC<DocxTemplateWizardProps> = ({
         required_status: templateData.required_status,
         is_self_service: templateData.is_self_service,
         generation_limit: templateData.generation_limit,
-        is_active: true,
+        is_active: template ? (template.is_active ?? true) : true,
         html_content: ''
       };
 
@@ -134,9 +138,16 @@ export const DocxTemplateWizard: React.FC<DocxTemplateWizardProps> = ({
         }
       }
 
-      onSave();
+      if (uploadedNewPath && previousPath && previousPath !== uploadedNewPath) {
+        await deleteDocxTemplateFile(previousPath);
+      }
+
+      await onSave();
       onClose();
     } catch (error: any) {
+      if (uploadedNewPath) {
+        await deleteDocxTemplateFile(uploadedNewPath);
+      }
       console.error('Error saving template:', error);
       const errorMessage = error?.message || 'Gagal menyimpan template. Silakan coba lagi.';
       alert(`Error: ${errorMessage}`);
@@ -232,6 +243,13 @@ export const DocxTemplateWizard: React.FC<DocxTemplateWizardProps> = ({
                 </label>
                 <DocxTemplateUploader
                   onFileSelect={handleFileSelect}
+                  onFileRemove={() => {
+                    setTemplateData(prev => ({
+                      ...prev,
+                      docx_file: null,
+                      docx_variables: template?.docx_variables || []
+                    }));
+                  }}
                   loading={uploading}
                 />
               </div>
@@ -324,7 +342,13 @@ export const DocxTemplateWizard: React.FC<DocxTemplateWizardProps> = ({
                   min="1"
                   max="10"
                   value={templateData.generation_limit}
-                  onChange={(e) => setTemplateData({ ...templateData, generation_limit: parseInt(e.target.value) })}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    setTemplateData({
+                      ...templateData,
+                      generation_limit: Number.isNaN(parsed) ? 1 : Math.min(10, Math.max(1, parsed))
+                    });
+                  }}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                 />
                 <p className="text-xs text-gray-500 mt-1">

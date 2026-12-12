@@ -4,7 +4,9 @@ import { FormField } from '../../lib/defaultFormSchema';
 
 interface FormBuilderProps {
   initialSchema?: FormField[];
+  onChange?: (schema: FormField[]) => void;
   onSave: (schema: FormField[]) => void;
+  saving?: boolean;
 }
 
 const fieldTypes = [
@@ -20,42 +22,59 @@ const fieldTypes = [
   { value: 'image', label: 'Image Upload' }
 ];
 
-export const FormBuilder: React.FC<FormBuilderProps> = ({ initialSchema = [], onSave }) => {
+export const FormBuilder: React.FC<FormBuilderProps> = ({
+  initialSchema = [],
+  onChange,
+  onSave,
+  saving = false
+}) => {
   const [fields, setFields] = useState<FormField[]>(initialSchema);
   const [editingField, setEditingField] = useState<FormField | null>(null);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
 
+  const updateFields = (next: FormField[]) => {
+    setFields(next);
+    onChange?.(next);
+  };
+
   const addField = (type: string = 'text') => {
+    const uniqueSuffix = `${Date.now()}_${fields.length + 1}`;
     const newField: FormField = type === 'separator'
       ? {
-          name: `separator_${Date.now()}`,
+          name: `separator_${uniqueSuffix}`,
           label: 'Pemisah Section',
-          type: 'separator' as any,
+          type: 'separator',
           required: false
         }
       : {
-          name: `field_${Date.now()}`,
+          name: `field_${uniqueSuffix}`,
           label: 'New Field',
           type: 'text',
           required: false
         };
     const newFields = [...fields, newField];
-    setFields(newFields);
+    updateFields(newFields);
     setEditingField(newField);
     setEditingIndex(newFields.length - 1);
   };
 
   const deleteField = (index: number) => {
-    setFields(fields.filter((_, i) => i !== index));
+    updateFields(fields.filter((_, i) => i !== index));
+    if (editingIndex === index) {
+      setEditingField(null);
+      setEditingIndex(null);
+    } else if (editingIndex !== null && index < editingIndex) {
+      setEditingIndex(editingIndex - 1);
+    }
   };
 
   const updateField = (updatedField: FormField) => {
     if (editingIndex !== null) {
       const newFields = [...fields];
       newFields[editingIndex] = updatedField;
-      setFields(newFields);
+      updateFields(newFields);
     }
     setEditingField(null);
     setEditingIndex(null);
@@ -74,7 +93,17 @@ export const FormBuilder: React.FC<FormBuilderProps> = ({ initialSchema = [], on
     newFields.splice(draggedIndex, 1);
     newFields.splice(index, 0, draggedField);
 
-    setFields(newFields);
+    if (editingIndex === draggedIndex) {
+      setEditingIndex(index);
+    } else if (editingIndex !== null) {
+      if (draggedIndex < editingIndex && index >= editingIndex) {
+        setEditingIndex(editingIndex - 1);
+      } else if (draggedIndex > editingIndex && index <= editingIndex) {
+        setEditingIndex(editingIndex + 1);
+      }
+    }
+
+    updateFields(newFields);
     setDraggedIndex(index);
   };
 
@@ -85,10 +114,11 @@ export const FormBuilder: React.FC<FormBuilderProps> = ({ initialSchema = [], on
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <div className="lg:col-span-2 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-semibold text-slate-800">Form Fields</h3>
           <div className="flex gap-2">
             <button
+              type="button"
               onClick={() => setShowPreview(!showPreview)}
               className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-2"
             >
@@ -96,11 +126,13 @@ export const FormBuilder: React.FC<FormBuilderProps> = ({ initialSchema = [], on
               {showPreview ? 'Edit' : 'Preview'}
             </button>
             <button
+              type="button"
+              disabled={saving}
               onClick={() => onSave(fields)}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
+              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-2"
             >
               <Save className="h-4 w-4" />
-              Save Form
+              {saving ? 'Menyimpan...' : 'Save Form'}
             </button>
           </div>
         </div>
@@ -113,7 +145,7 @@ export const FormBuilder: React.FC<FormBuilderProps> = ({ initialSchema = [], on
               <div className="bg-slate-50 border-2 border-dashed border-slate-300 rounded-xl p-12 text-center">
                 <p className="text-slate-600 mb-4">No fields yet. Click the button below to add your first field.</p>
                 <button
-                  onClick={addField}
+                  onClick={() => addField()}
                   className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
                 >
                   Add First Field
@@ -122,13 +154,15 @@ export const FormBuilder: React.FC<FormBuilderProps> = ({ initialSchema = [], on
             ) : (
               fields.map((field, index) => (
                 <div
-                  key={field.name}
+                  key={`${field.name}-${index}`}
                   draggable
                   onDragStart={() => handleDragStart(index)}
                   onDragOver={(e) => handleDragOver(e, index)}
                   onDragEnd={handleDragEnd}
                   className={`bg-white border rounded-lg p-4 flex items-center gap-3 cursor-move hover:border-blue-400 transition-colors ${
                     draggedIndex === index ? 'opacity-50' : ''
+                  } ${
+                    editingIndex === index ? 'ring-2 ring-blue-500 border-blue-500' : ''
                   } ${field.type === 'separator' ? 'border-slate-300 bg-gradient-to-r from-blue-50 to-slate-50' : 'border-slate-200'}`}
                 >
                   <GripVertical className="h-5 w-5 text-slate-400" />
@@ -189,9 +223,11 @@ export const FormBuilder: React.FC<FormBuilderProps> = ({ initialSchema = [], on
 
       <div className="lg:col-span-1">
         <div className="sticky top-4">
-          {editingField ? (
+          {editingField && editingIndex !== null ? (
             <FieldEditor
+              key={`${editingIndex}-${editingField.name}`}
               field={editingField}
+              existingNames={fields.filter((_, i) => i !== editingIndex).map((f) => f.name)}
               onSave={updateField}
               onCancel={() => {
                 setEditingField(null);
@@ -211,32 +247,81 @@ export const FormBuilder: React.FC<FormBuilderProps> = ({ initialSchema = [], on
 
 interface FieldEditorProps {
   field: FormField;
+  existingNames: string[];
   onSave: (field: FormField) => void;
   onCancel: () => void;
 }
 
-const FieldEditor: React.FC<FieldEditorProps> = ({ field, onSave, onCancel }) => {
-  const [editedField, setEditedField] = useState<FormField>({ ...field });
+const FieldEditor: React.FC<FieldEditorProps> = ({ field, existingNames, onSave, onCancel }) => {
+  const [editedField, setEditedField] = useState<FormField>({
+    ...field,
+    options: field.options ? field.options.map((o) => ({ ...o })) : undefined,
+    imageConfig: field.imageConfig ? { ...field.imageConfig } : undefined,
+    validation: field.validation ? { ...field.validation } : undefined
+  });
 
   const handleSave = () => {
+    const trimmedLabel = editedField.label.trim();
+    const trimmedName = editedField.name.trim();
+
     if (editedField.type === 'separator') {
-      if (!editedField.label) {
+      if (!trimmedLabel) {
         alert('Label is required for separator');
         return;
       }
       onSave({
         ...editedField,
-        name: editedField.name || `separator_${Date.now()}`,
+        name: trimmedName || `separator_${Date.now()}`,
+        label: trimmedLabel,
         required: false
       });
       return;
     }
 
-    if (!editedField.name || !editedField.label) {
-      alert('Name and Label are required');
+    if (!trimmedName || !trimmedLabel) {
+      alert('Field Name and Label are required');
       return;
     }
-    onSave(editedField);
+
+    if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(trimmedName)) {
+      alert('Field Name harus diawali huruf dan hanya boleh berisi huruf, angka, dan underscore (_)');
+      return;
+    }
+
+    if (existingNames.includes(trimmedName)) {
+      alert(`Field Name "${trimmedName}" sudah digunakan. Gunakan nama key yang unik.`);
+      return;
+    }
+
+    if (editedField.type === 'select' || editedField.type === 'radio') {
+      const cleanedOptions = (editedField.options || [])
+        .map((opt) => ({ value: opt.value.trim(), label: opt.label.trim() }))
+        .filter((opt) => opt.value !== '' || opt.label !== '');
+
+      const hasInvalidLabel = cleanedOptions.some((opt) => opt.label === '');
+      const hasInvalidRadioValue =
+        editedField.type === 'radio' && cleanedOptions.some((opt) => opt.value === '');
+      const validValueOptions = cleanedOptions.filter((opt) => opt.value !== '' && opt.label !== '');
+
+      if (validValueOptions.length === 0 || hasInvalidLabel || hasInvalidRadioValue) {
+        alert('Field select/radio minimal harus memiliki 1 opsi dengan Value dan Label yang terisi.');
+        return;
+      }
+
+      onSave({
+        ...editedField,
+        name: trimmedName,
+        label: trimmedLabel,
+        options: cleanedOptions
+      });
+      return;
+    }
+
+    onSave({
+      ...editedField,
+      name: trimmedName,
+      label: trimmedLabel
+    });
   };
 
   const addOption = () => {
@@ -436,14 +521,18 @@ const FieldEditor: React.FC<FieldEditorProps> = ({ field, onSave, onCancel }) =>
               <label className="block text-sm text-slate-600 mb-2">Max Width (px)</label>
               <input
                 type="number"
+                min={1}
                 value={editedField.imageConfig?.maxWidth || ''}
-                onChange={(e) => setEditedField({
-                  ...editedField,
-                  imageConfig: {
-                    ...editedField.imageConfig,
-                    maxWidth: parseInt(e.target.value) || undefined
-                  }
-                })}
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value, 10);
+                  setEditedField({
+                    ...editedField,
+                    imageConfig: {
+                      ...editedField.imageConfig,
+                      maxWidth: Number.isNaN(parsed) || parsed < 1 ? undefined : parsed
+                    }
+                  });
+                }}
                 placeholder="Optional"
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
               />
@@ -452,14 +541,18 @@ const FieldEditor: React.FC<FieldEditorProps> = ({ field, onSave, onCancel }) =>
               <label className="block text-sm text-slate-600 mb-2">Max Height (px)</label>
               <input
                 type="number"
+                min={1}
                 value={editedField.imageConfig?.maxHeight || ''}
-                onChange={(e) => setEditedField({
-                  ...editedField,
-                  imageConfig: {
-                    ...editedField.imageConfig,
-                    maxHeight: parseInt(e.target.value) || undefined
-                  }
-                })}
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value, 10);
+                  setEditedField({
+                    ...editedField,
+                    imageConfig: {
+                      ...editedField.imageConfig,
+                      maxHeight: Number.isNaN(parsed) || parsed < 1 ? undefined : parsed
+                    }
+                  });
+                }}
                 placeholder="Optional"
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
               />
@@ -501,8 +594,8 @@ const FormPreview: React.FC<FormPreviewProps> = ({ fields }) => {
     <div className="bg-white border border-slate-200 rounded-xl p-6">
       <h3 className="text-lg font-semibold text-slate-800 mb-6">Form Preview</h3>
       <div className="space-y-6">
-        {fields.map((field) => (
-          <div key={field.name}>
+        {fields.map((field, fieldIndex) => (
+          <div key={`${field.name}-${fieldIndex}`}>
             {field.type === 'separator' ? (
               <div className="border-b-2 border-slate-300 pb-2 mb-4">
                 <h4 className="text-lg font-bold text-slate-800">{field.label}</h4>
@@ -526,9 +619,11 @@ const FormPreview: React.FC<FormPreviewProps> = ({ fields }) => {
                 className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                 disabled
               >
-                <option value="">Select...</option>
-                {field.options?.map((option) => (
-                  <option key={option.value} value={option.value}>
+                {!(field.options || []).some((opt) => opt.value === '') && (
+                  <option value="">{field.placeholder || 'Pilih...'}</option>
+                )}
+                {field.options?.map((option, optIdx) => (
+                  <option key={`${option.value}-${optIdx}`} value={option.value}>
                     {option.label}
                   </option>
                 ))}

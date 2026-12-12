@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mail, Lock, User, ShieldAlert, ArrowRight, Loader2 } from 'lucide-react';
+import { supabase } from '../lib/supabase';
 
 export const SetupAdmin: React.FC = () => {
     const [fullName, setFullName] = useState('');
@@ -28,19 +29,15 @@ export const SetupAdmin: React.FC = () => {
         setIsLoading(true);
 
         try {
-            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-            const response = await fetch(`${apiUrl}/api/auth/setup`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ fullName, email, password }),
+            const { data, error: fnError } = await supabase.functions.invoke('setup-admin', {
+                body: { fullName, email, password },
             });
 
-            const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(data.error || 'Failed to complete setup');
+            if (fnError) {
+                throw new Error(fnError.message || 'Failed to complete setup');
+            }
+            if (data?.error) {
+                throw new Error(data.error);
             }
 
             // Setup successful, redirect to login

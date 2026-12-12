@@ -6,11 +6,14 @@ import { supabase } from '../../lib/supabase';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useStudentGenerations } from '../../hooks/useStudentGenerations';
 import { format } from 'date-fns';
+import { id as localeId } from 'date-fns/locale';
 import { PaymentInfoCard, PaymentSummaryCard } from '../../components/shared/PaymentComponents';
+import { defaultFormSchema, FormField } from '../../lib/defaultFormSchema';
 
 interface ApplicationData {
   id: string;
   status: string;
+  interview_status?: string | null;
   dynamic_data: Record<string, any>;
   registration_number: string | null;
   admin_comments: string | null;
@@ -18,6 +21,19 @@ interface ApplicationData {
   commented_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+function formatSafeDate(dateStr: string | null | undefined, pattern: string): string {
+  if (!dateStr) return '-';
+  const parsed = new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return '-';
+  return format(parsed, pattern, { locale: localeId });
+}
+
+function formatSafeTimeRange(start?: string | null, end?: string | null): string {
+  const s = start ? start.substring(0, 5) : '--:--';
+  const e = end ? end.substring(0, 5) : '--:--';
+  return `${s} - ${e}`;
 }
 
 interface InterviewRequest {
@@ -72,6 +88,7 @@ export const StudentDashboard: React.FC = () => {
   const [paymentRecords, setPaymentRecords] = useState<PaymentRecord[]>([]);
   const [examResults, setExamResults] = useState<ExamResult[]>([]);
   const [batchName, setBatchName] = useState<string | null>(null);
+  const [formSchema, setFormSchema] = useState<FormField[]>(defaultFormSchema);
   const [loading, setLoading] = useState(true);
   const { totalGenerated, totalDownloaded } = useStudentGenerations();
 
@@ -83,77 +100,103 @@ export const StudentDashboard: React.FC = () => {
     if (!user) return;
 
     try {
-      const { data: appData, error: appError } = await (supabase
-        .from('applicants')
-        .select('*')
-        .eq('user_id', user.id)
-        .maybeSingle() as any);
+      const [appResult, schemaResult] = await Promise.all([
+        supabase
+          .from('applicants')
+          .select('*, registration_batches(name)')
+          .eq('user_id', user.id)
+          .maybeSingle(),
+        supabase
+          .from('form_schemas')
+          .select('fields')
+          .eq('name', 'application_form')
+          .eq('is_active', true)
+          .maybeSingle(),
+      ]);
 
-      if (appError) throw appError;
+      if (appResult.error) throw appResult.error;
+      const appData = appResult.data;
       setApplication(appData);
 
+      if (schemaResult.data?.fields && Array.isArray(schemaResult.data.fields)) {
+        setFormSchema(schemaResult.data.fields as FormField[]);
+      }
+
       if (appData) {
-        if (appData.registration_batches) {
-          setBatchName((appData.registration_batches as any).name);
+        const batchRelation = Array.isArray(appData.registration_batches)
+          ? appData.registration_batches[0]
+          : appData.registration_batches;
+        if (batchRelation?.name) {
+          setBatchName(batchRelation.name);
         }
 
-        const { data: interviewData } = await (supabase
-          .from('interview_requests')
-          .select('*')
-          .eq('applicant_id', appData.id)
-          .in('status', ['pending_review', 'revision_requested', 'approved'])
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle() as any);
-
-        if (interviewData) {
-          setInterviewRequest(interviewData);
-        }
-
-        const { data: paymentData } = await (supabase
-          .from('payment_records')
-          .select('*')
-          .eq('applicant_id', appData.id)
-          .order('payment_type', { ascending: true }) as any);
-
-        if (paymentData) {
-          setPaymentRecords(paymentData);
-        }
-
-        const { data: attemptsData } = await (supabase
-          .from('exam_attempts')
-          .select('id, exam_id, attempt_number, submitted_at')
-          .eq('applicant_id', appData.id)
-          .eq('status', 'completed') as any);
-
-        if (attemptsData && attemptsData.length > 0) {
-          const attemptIds = attemptsData.map((a: any) => a.id);
-          const examIds = Array.from(new Set(attemptsData.map((a: any) => a.exam_id)));
-
-          const { data: examsData } = await (supabase
-            .from('exams')
-            .select('id, title, passing_score')
-            .in('id', examIds) as any);
-
-          const { data: resultsData } = await (supabase
-            .from('exam_results')
+        const [interviewRes, paymentRes, attemptsRes] = await Promise.all([
+          supabase
+            .from('interview_requests')
             .select('*')
-            .in('attempt_id', attemptIds)
-            .order('created_at', { ascending: false }) as any);
+            .eq('applicant_id', appData.id)
+            .in('status', ['pending_review', 'revision_requested', 'approved'])
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          supabase
+            .from('payment_records')
+            .select('*')
+            .eq('applicant_id', appData.id)
+            .order('payment_type', { ascending: true }),
+          supabase
+            .from('exam_attempts')
+            .select('id, exam_id, attempt_number, submitted_at')
+            .eq('applicant_id', appData.id)
+            .eq('status', 'completed'),
+        ]);
 
-          if (resultsData) {
-            const enrichedResults = resultsData.map((result: any) => {
-              const attempt = attemptsData.find((a: any) => a.id === result.attempt_id);
-              if (attempt) {
-                const exam = examsData?.find((e: any) => e.id === attempt.exam_id);
-                attempt.exam = exam || { title: 'Unknown Exam', passing_score: 0 };
-              }
+        if (interviewRes.data) {
+          setInterviewRequest(interviewRes.data as InterviewRequest);
+        }
+
+        if (paymentRes.data) {
+          setPaymentRecords(paymentRes.data as PaymentRecord[]);
+        }
+
+        const attemptsData = attemptsRes.data || [];
+        if (attemptsData.length > 0) {
+          const attemptIds = attemptsData.map((a) => a.id);
+          const examIds = Array.from(new Set(attemptsData.map((a) => a.exam_id)));
+
+          const [examsRes, resultsRes] = await Promise.all([
+            supabase
+              .from('exams')
+              .select('id, title, passing_score')
+              .in('id', examIds),
+            supabase
+              .from('exam_results')
+              .select('*')
+              .in('attempt_id', attemptIds)
+              .order('created_at', { ascending: false }),
+          ]);
+
+          if (resultsRes.data) {
+            const enrichedResults = resultsRes.data.map((result: any) => {
+              const attempt = attemptsData.find((a) => a.id === result.attempt_id);
+              const exam = attempt
+                ? examsRes.data?.find((e) => e.id === attempt.exam_id)
+                : undefined;
               return {
                 ...result,
-                attempt
+                attempt: attempt
+                  ? {
+                      ...attempt,
+                      exam: exam || { title: 'Unknown Exam', passing_score: 0 },
+                    }
+                  : {
+                      exam_id: '',
+                      attempt_number: 1,
+                      submitted_at: result.created_at,
+                      exam: { title: 'Unknown Exam', passing_score: 0 },
+                    },
               };
             });
-            console.log('[StudentDashboard] Loaded exam results:', enrichedResults.length);
             setExamResults(enrichedResults);
           }
         } else {
@@ -171,12 +214,15 @@ export const StudentDashboard: React.FC = () => {
     if (!application || !application.dynamic_data) return 0;
 
     const data = application.dynamic_data;
-    const totalFields = Object.keys(data).length;
-    const filledFields = Object.values(data).filter(value =>
-      value !== null && value !== undefined && value !== ''
-    ).length;
+    const activeFields = formSchema.filter((f) => f.type !== 'separator');
+    if (activeFields.length === 0) return 0;
 
-    return totalFields > 0 ? Math.round((filledFields / totalFields) * 100) : 0;
+    const filledCount = activeFields.filter((f) => {
+      const value = data[f.name];
+      return value !== null && value !== undefined && String(value).trim() !== '';
+    }).length;
+
+    return Math.min(100, Math.round((filledCount / activeFields.length) * 100));
   };
 
   const getStatusInfo = () => {
@@ -250,10 +296,10 @@ export const StudentDashboard: React.FC = () => {
         label: 'Menunggu penilaian',
         color: 'bg-amber-600',
         icon: Clock,
-        examTitle: latestResult.attempt.exam.title,
+        examTitle: latestResult.attempt?.exam?.title || 'Ujian',
         percentage: null,
-        attemptNumber: latestResult.attempt.attempt_number,
-        submittedAt: latestResult.attempt.submitted_at
+        attemptNumber: latestResult.attempt?.attempt_number ?? 1,
+        submittedAt: latestResult.attempt?.submitted_at ?? null
       };
     }
 
@@ -263,10 +309,10 @@ export const StudentDashboard: React.FC = () => {
         label: 'Lulus',
         color: 'bg-emerald-600',
         icon: CheckCircle,
-        examTitle: latestResult.attempt.exam.title,
+        examTitle: latestResult.attempt?.exam?.title || 'Ujian',
         percentage: latestResult.percentage,
-        attemptNumber: latestResult.attempt.attempt_number,
-        submittedAt: latestResult.attempt.submitted_at
+        attemptNumber: latestResult.attempt?.attempt_number ?? 1,
+        submittedAt: latestResult.attempt?.submitted_at ?? null
       };
     }
 
@@ -275,10 +321,10 @@ export const StudentDashboard: React.FC = () => {
       label: 'Tidak lulus',
       color: 'bg-red-600',
       icon: XCircle,
-      examTitle: latestResult.attempt.exam.title,
+      examTitle: latestResult.attempt?.exam?.title || 'Ujian',
       percentage: latestResult.percentage,
-      attemptNumber: latestResult.attempt.attempt_number,
-      submittedAt: latestResult.attempt.submitted_at
+      attemptNumber: latestResult.attempt?.attempt_number ?? 1,
+      submittedAt: latestResult.attempt?.submitted_at ?? null
     };
   };
 
@@ -290,15 +336,6 @@ export const StudentDashboard: React.FC = () => {
     const examPassed = examResults.some(r => r.grading_status === 'completed' && r.passed === true);
     const adminFeePaid = getAdministrationFeeStatus();
     const hasGeneratedDocuments = totalGenerated > 0;
-
-    console.log('[StudentDashboard] isAllStepsCompleted check:', {
-      formSubmitted,
-      adminApproved,
-      examPassed,
-      adminFeePaid,
-      hasGeneratedDocuments,
-      allCompleted: formSubmitted && adminApproved && examPassed && adminFeePaid && hasGeneratedDocuments
-    });
 
     return formSubmitted && adminApproved && examPassed && adminFeePaid && hasGeneratedDocuments;
   };
@@ -437,11 +474,11 @@ export const StudentDashboard: React.FC = () => {
                 <div className="space-y-2 mb-3">
                   <div className="flex items-center gap-2 text-sm">
                     <Calendar className="h-4 w-4" />
-                    <span className="font-medium">{format(new Date(interviewRequest.proposed_date), 'EEEE, dd MMMM yyyy')}</span>
+                    <span className="font-medium">{formatSafeDate(interviewRequest.proposed_date, 'EEEE, dd MMMM yyyy')}</span>
                   </div>
                   <div className="flex items-center gap-2 text-sm">
                     <Clock className="h-4 w-4" />
-                    <span>{interviewRequest.proposed_time_start.substring(0, 5)} - {interviewRequest.proposed_time_end.substring(0, 5)}</span>
+                    <span>{formatSafeTimeRange(interviewRequest.proposed_time_start, interviewRequest.proposed_time_end)}</span>
                   </div>
                   <div className="flex items-center gap-2 text-sm">
                     {interviewRequest.proposed_type === 'online' ? (
@@ -481,7 +518,7 @@ export const StudentDashboard: React.FC = () => {
                 )}
 
                 <Link
-                  to="/student/interview-booking"
+                  to="/student/interview"
                   className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg transition-colors text-sm font-medium ${interviewRequest.status === 'revision_requested'
                     ? 'bg-blue-600 text-white hover:bg-blue-700'
                     : 'bg-white hover:bg-slate-50'
@@ -606,90 +643,96 @@ export const StudentDashboard: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-start gap-4">
-            <div className={`h-8 w-8 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0 ${interviewRequest && interviewRequest.status === 'completed' ? 'bg-emerald-600 text-white' :
-              interviewRequest && interviewRequest.status === 'approved' ? 'bg-blue-600 text-white' :
-                interviewRequest ? 'bg-amber-600 text-white' : 'bg-slate-300 text-white'
-              }`}>
-              {interviewRequest && interviewRequest.status === 'completed' ? '✓' : '4'}
-            </div>
-            <div className="flex-1">
-              <h4 className="font-medium text-slate-800">Jadwalkan dan Ikuti Interview</h4>
-              {!interviewRequest && (
-                <>
-                  <p className="text-sm text-slate-600 mt-1">
-                    Ajukan permintaan jadwal interview dengan admin.
-                  </p>
-                  <Link
-                    to="/student/interview-booking"
-                    className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium mt-2"
-                  >
-                    <Calendar className="h-4 w-4" />
-                    Ajukan Interview →
-                  </Link>
-                </>
-              )}
-              {interviewRequest && interviewRequest.status === 'pending_review' && (
-                <>
-                  <p className="text-sm text-slate-600 mt-1">
-                    Permintaan interview Anda sedang ditinjau oleh admin.
-                  </p>
-                  <div className="mt-2 text-xs text-slate-500">
-                    <div>Tanggal: {format(new Date(interviewRequest.proposed_date), 'dd MMM yyyy')}</div>
-                    <div>Waktu: {interviewRequest.proposed_time_start.substring(0, 5)} - {interviewRequest.proposed_time_end.substring(0, 5)}</div>
-                  </div>
-                </>
-              )}
-              {interviewRequest && interviewRequest.status === 'revision_requested' && (
-                <>
-                  <p className="text-sm text-slate-600 mt-1">
-                    Permintaan interview perlu direvisi.
-                  </p>
-                  <Link
-                    to="/student/interview-booking"
-                    className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium mt-2"
-                  >
-                    <Edit2 className="h-4 w-4" />
-                    Edit Permintaan →
-                  </Link>
-                </>
-              )}
-              {interviewRequest && interviewRequest.status === 'approved' && (
-                <>
-                  <p className="text-sm text-slate-600 mt-1">
-                    Interview telah dijadwalkan. Jangan lupa hadir sesuai waktu yang ditentukan.
-                  </p>
-                  <div className="mt-2 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-                    <div className="text-xs text-emerald-800">
-                      <div className="font-semibold mb-1">Jadwal Interview</div>
-                      <div>Tanggal: {format(new Date(interviewRequest.proposed_date), 'dd MMM yyyy')}</div>
-                      <div>Waktu: {interviewRequest.proposed_time_start.substring(0, 5)} - {interviewRequest.proposed_time_end.substring(0, 5)}</div>
-                      <div>Tipe: {interviewRequest.proposed_type === 'online' ? 'Online' : 'Offline'}</div>
-                    </div>
-                  </div>
-                  <Link
-                    to="/student/interview-booking"
-                    className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium mt-2"
-                  >
-                    Lihat Detail →
-                  </Link>
-                </>
-              )}
-              {interviewRequest && interviewRequest.status === 'completed' && (
-                <>
-                  <p className="text-sm text-slate-600 mt-1">
-                    Interview telah selesai dilaksanakan.
-                  </p>
-                  <div className="mt-2 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-                    <div className="text-xs text-emerald-800">
-                      <div className="font-semibold mb-1">Interview Selesai</div>
-                      <div>Tanggal: {format(new Date(interviewRequest.proposed_date), 'dd MMM yyyy')}</div>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
+          {(() => {
+            const isInterviewCompleted =
+              application?.interview_status === 'completed' ||
+              interviewRequest?.status === 'completed';
+
+            return (
+              <div className="flex items-start gap-4">
+                <div className={`h-8 w-8 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0 ${isInterviewCompleted ? 'bg-emerald-600 text-white' :
+                  interviewRequest && interviewRequest.status === 'approved' ? 'bg-blue-600 text-white' :
+                    interviewRequest ? 'bg-amber-600 text-white' : 'bg-slate-300 text-white'
+                  }`}>
+                  {isInterviewCompleted ? '✓' : '4'}
+                </div>
+                <div className="flex-1">
+                  <h4 className="font-medium text-slate-800">Jadwalkan dan Ikuti Interview</h4>
+                  {isInterviewCompleted ? (
+                    <>
+                      <p className="text-sm text-slate-600 mt-1">
+                        Interview telah selesai dilaksanakan.
+                      </p>
+                      {interviewRequest?.proposed_date && (
+                        <div className="mt-2 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                          <div className="text-xs text-emerald-800">
+                            <div className="font-semibold mb-1">Interview Selesai</div>
+                            <div>Tanggal: {formatSafeDate(interviewRequest.proposed_date, 'dd MMM yyyy')}</div>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : !interviewRequest ? (
+                    <>
+                      <p className="text-sm text-slate-600 mt-1">
+                        Ajukan permintaan jadwal interview dengan admin.
+                      </p>
+                      <Link
+                        to="/student/interview"
+                        className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium mt-2"
+                      >
+                        <Calendar className="h-4 w-4" />
+                        Ajukan Interview →
+                      </Link>
+                    </>
+                  ) : interviewRequest.status === 'pending_review' ? (
+                    <>
+                      <p className="text-sm text-slate-600 mt-1">
+                        Permintaan interview Anda sedang ditinjau oleh admin.
+                      </p>
+                      <div className="mt-2 text-xs text-slate-500">
+                        <div>Tanggal: {formatSafeDate(interviewRequest.proposed_date, 'dd MMM yyyy')}</div>
+                        <div>Waktu: {formatSafeTimeRange(interviewRequest.proposed_time_start, interviewRequest.proposed_time_end)}</div>
+                      </div>
+                    </>
+                  ) : interviewRequest.status === 'revision_requested' ? (
+                    <>
+                      <p className="text-sm text-slate-600 mt-1">
+                        Permintaan interview perlu direvisi.
+                      </p>
+                      <Link
+                        to="/student/interview"
+                        className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium mt-2"
+                      >
+                        <Edit2 className="h-4 w-4" />
+                        Edit Permintaan →
+                      </Link>
+                    </>
+                  ) : interviewRequest.status === 'approved' ? (
+                    <>
+                      <p className="text-sm text-slate-600 mt-1">
+                        Interview telah dijadwalkan. Jangan lupa hadir sesuai waktu yang ditentukan.
+                      </p>
+                      <div className="mt-2 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                        <div className="text-xs text-emerald-800">
+                          <div className="font-semibold mb-1">Jadwal Interview</div>
+                          <div>Tanggal: {formatSafeDate(interviewRequest.proposed_date, 'dd MMM yyyy')}</div>
+                          <div>Waktu: {formatSafeTimeRange(interviewRequest.proposed_time_start, interviewRequest.proposed_time_end)}</div>
+                          <div>Tipe: {interviewRequest.proposed_type === 'online' ? 'Online' : 'Offline'}</div>
+                        </div>
+                      </div>
+                      <Link
+                        to="/student/interview"
+                        className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium mt-2"
+                      >
+                        Lihat Detail →
+                      </Link>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="flex items-start gap-4">
             {(() => {
@@ -712,7 +755,7 @@ export const StudentDashboard: React.FC = () => {
                           Ikuti ujian untuk melanjutkan proses pendaftaran.
                         </p>
                         <Link
-                          to="/student/exam-portal"
+                          to="/student/exams"
                           className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium mt-2"
                         >
                           Mulai Ujian →
@@ -727,7 +770,7 @@ export const StudentDashboard: React.FC = () => {
                         </p>
                         <div className="mt-2 text-xs text-slate-500">
                           <div>Ujian: {examStatus.examTitle}</div>
-                          <div>Disubmit: {examStatus.submittedAt ? format(new Date(examStatus.submittedAt), 'dd MMM yyyy, HH:mm') : '-'}</div>
+                          <div>Disubmit: {formatSafeDate(examStatus.submittedAt, 'dd MMM yyyy, HH:mm')}</div>
                         </div>
                       </>
                     )}
@@ -741,7 +784,7 @@ export const StudentDashboard: React.FC = () => {
                           <div className="text-xs text-emerald-800">
                             <div className="font-semibold mb-1">{examStatus.examTitle}</div>
                             <div>Nilai: {examStatus.percentage}%</div>
-                            <div>Tanggal: {examStatus.submittedAt ? format(new Date(examStatus.submittedAt), 'dd MMM yyyy') : '-'}</div>
+                            <div>Tanggal: {formatSafeDate(examStatus.submittedAt, 'dd MMM yyyy')}</div>
                           </div>
                         </div>
                       </>
@@ -760,7 +803,7 @@ export const StudentDashboard: React.FC = () => {
                           </div>
                         </div>
                         <Link
-                          to="/student/exam-portal"
+                          to="/student/exams"
                           className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium"
                         >
                           Coba Lagi →
@@ -831,7 +874,7 @@ export const StudentDashboard: React.FC = () => {
                       style={{ width: `${Math.round((totalDownloaded / totalGenerated) * 100)}%` }}
                     />
                   </div>
-                  {totalDownloaded < totalGenerated && (
+                  {(totalGenerated === 0 || totalDownloaded < totalGenerated) && (
                     <Link
                       to="/student/generate"
                       className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium mt-3"
@@ -841,6 +884,15 @@ export const StudentDashboard: React.FC = () => {
                     </Link>
                   )}
                 </div>
+              )}
+              {totalGenerated === 0 && (
+                <Link
+                  to="/student/generate"
+                  className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium mt-2"
+                >
+                  <Download className="h-4 w-4" />
+                  Buka Halaman Dokumen →
+                </Link>
               )}
             </div>
           </div>

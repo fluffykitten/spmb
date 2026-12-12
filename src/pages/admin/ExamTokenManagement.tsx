@@ -4,7 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import {
   Ticket, Plus, Download, Users, RefreshCw,
   Eye, EyeOff, Copy, Check, Calendar, Shield,
-  TrendingUp, AlertCircle, Search, Filter
+  TrendingUp, AlertCircle, Search
 } from 'lucide-react';
 import { format } from 'date-fns';
 import * as XLSX from 'xlsx';
@@ -45,7 +45,7 @@ interface TokenUsage {
 }
 
 export const ExamTokenManagement: React.FC = () => {
-  const { user } = useAuth();
+  useAuth();
   const [exams, setExams] = useState<Exam[]>([]);
   const [selectedExam, setSelectedExam] = useState<string>('');
   const [tokens, setTokens] = useState<Token[]>([]);
@@ -156,13 +156,16 @@ export const ExamTokenManagement: React.FC = () => {
 
       if (error) throw error;
 
-      const usageWithNames = data?.map(usage => ({
-        ...usage,
-        applicant: {
-          full_name: usage.applicant?.dynamic_data?.full_name || 'No Name',
-          registration_number: usage.applicant?.registration_number || 'N/A'
-        }
-      }));
+      const usageWithNames = data?.map((usage: any) => {
+        const applicant = Array.isArray(usage.applicant) ? usage.applicant[0] : usage.applicant;
+        return {
+          ...usage,
+          applicant: {
+            full_name: applicant?.dynamic_data?.full_name || 'No Name',
+            registration_number: applicant?.registration_number || 'N/A'
+          }
+        };
+      });
 
       setSelectedTokenUsage(usageWithNames || []);
       setShowUsageModal(true);

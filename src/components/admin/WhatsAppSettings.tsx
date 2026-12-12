@@ -45,12 +45,16 @@ export const WhatsAppSettings: React.FC = () => {
 
       const configMap = new Map(data?.map((c: any) => [c.key, c.value]) || []);
 
+      const parseBool = (val: unknown) => val === true || val === 'true';
+      const parseStr = (val: unknown, fallback = '') =>
+        val ? String(val).replace(/^"+|"+$/g, '') : fallback;
+
       setConfig({
-        fonnte_api_token: (configMap.get('fonnte_api_token') as string) || '',
-        fonnte_country_code: (configMap.get('fonnte_country_code') as string) || '62',
-        fonnte_enabled: (configMap.get('fonnte_enabled') as boolean) || false,
-        fonnte_group_id: (configMap.get('fonnte_group_id') as string) || '',
-        fonnte_group_enabled: (configMap.get('fonnte_group_enabled') as boolean) || false
+        fonnte_api_token: parseStr(configMap.get('fonnte_api_token')),
+        fonnte_country_code: parseStr(configMap.get('fonnte_country_code'), '62'),
+        fonnte_enabled: parseBool(configMap.get('fonnte_enabled')),
+        fonnte_group_id: parseStr(configMap.get('fonnte_group_id')),
+        fonnte_group_enabled: parseBool(configMap.get('fonnte_group_enabled'))
       });
 
       if (configMap.get('fonnte_api_token')) {
@@ -74,11 +78,11 @@ export const WhatsAppSettings: React.FC = () => {
       setSaving(true);
 
       const updates = [
-        { key: 'fonnte_api_token', value: JSON.stringify(config.fonnte_api_token) },
-        { key: 'fonnte_country_code', value: JSON.stringify(config.fonnte_country_code) },
-        { key: 'fonnte_enabled', value: JSON.stringify(config.fonnte_enabled) },
-        { key: 'fonnte_group_id', value: JSON.stringify(config.fonnte_group_id) },
-        { key: 'fonnte_group_enabled', value: JSON.stringify(config.fonnte_group_enabled) }
+        { key: 'fonnte_api_token', value: config.fonnte_api_token.trim() },
+        { key: 'fonnte_country_code', value: config.fonnte_country_code },
+        { key: 'fonnte_enabled', value: config.fonnte_enabled },
+        { key: 'fonnte_group_id', value: config.fonnte_group_id.trim() },
+        { key: 'fonnte_group_enabled', value: config.fonnte_group_enabled }
       ];
 
       for (const update of updates) {
@@ -112,22 +116,24 @@ export const WhatsAppSettings: React.FC = () => {
       setTesting(true);
       setTestResult(null);
 
-      const response = await fetch('https://api.fonnte.com/validate', {
-        method: 'POST',
-        headers: {
-          'Authorization': config.fonnte_api_token,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ target: '08123456789' })
+      const { data: result, error: fnError } = await supabase.functions.invoke('send-whatsapp', {
+        body: {
+          mode: 'validate',
+          token: config.fonnte_api_token.trim()
+        }
       });
 
-      const result = await response.json().catch(() => ({ status: false, reason: 'Invalid JSON response' }));
+      if (fnError) {
+        setTestResult({ success: false, message: fnError.message || 'Failed to validate Fonnte token' });
+        setConnectionStatus('error');
+        return;
+      }
 
-      if (response.ok && result.status !== false) {
-        setTestResult({ success: true, message: 'Connection successful! Your API token is valid.' });
+      if (result?.success) {
+        setTestResult({ success: true, message: result.message || 'Connection successful! Your API token is valid.' });
         setConnectionStatus('connected');
       } else {
-        setTestResult({ success: false, message: result.reason || 'Invalid API token or connection failed' });
+        setTestResult({ success: false, message: result?.error || 'Invalid API token or connection failed' });
         setConnectionStatus('error');
       }
     } catch (error) {
@@ -153,40 +159,26 @@ export const WhatsAppSettings: React.FC = () => {
       setTesting(true);
       setTestResult(null);
 
-      const token = localStorage.getItem('auth_token');
-      if (!token) {
-        throw new Error('Not authenticated');
-      }
-
-      const apiUrl = `${import.meta.env.VITE_API_URL || 'http://localhost:3001'}/api/whatsapp/send`;
-
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+      const { data: result, error: fnError } = await supabase.functions.invoke('send-whatsapp', {
+        body: {
+          mode: 'single',
           phone: testPhone,
           templateKey: 'custom_message',
           variables: {
             nama_lengkap: 'Admin',
             message_content: 'This is a test message from WhatsApp Management System.'
           }
-        }),
+        },
       });
 
-      let result;
-      try {
-        result = await response.json();
-      } catch (e) {
-        throw new Error('Server returned an invalid response');
+      if (fnError) {
+        throw new Error(fnError.message || 'Failed to send test message');
       }
 
-      if (response.ok && result.success) {
+      if (result?.success) {
         setTestResult({ success: true, message: 'Test message sent successfully!' });
       } else {
-        setTestResult({ success: false, message: result.error || 'Failed to send test message' });
+        setTestResult({ success: false, message: result?.error || 'Failed to send test message' });
       }
     } catch (error) {
       setTestResult({ success: false, message: (error as Error).message });

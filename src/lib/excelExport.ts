@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { FIELD_NAMES, getFieldValue } from './fieldConstants';
+import { FIELD_NAMES } from './fieldConstants';
 
 interface Applicant {
   id: string;
@@ -64,7 +64,6 @@ export const exportApplicantsToExcel = (
 
     const phoneStandard = dynamicData[FIELD_NAMES.NO_TELEPON];
     const phoneLegacy = dynamicData.no_hp || dynamicData.telepon || dynamicData.phone_number;
-    const phone = getFieldValue(dynamicData, FIELD_NAMES.NO_TELEPON) || '-';
 
     if (phoneStandard) qualityReport.fieldsFound.phoneStandard++;
     else if (phoneLegacy) qualityReport.fieldsFound.phoneLegacy++;
@@ -72,8 +71,6 @@ export const exportApplicantsToExcel = (
 
     const parentPhoneStandard = dynamicData[FIELD_NAMES.NO_TELEPON_ORTU];
     const parentPhoneLegacy = dynamicData.no_hp_ortu || dynamicData.orang_tua?.no_hp;
-    const parentPhone = getFieldValue(dynamicData, FIELD_NAMES.NO_TELEPON_ORTU) ||
-                        dynamicData.orang_tua?.no_hp || '-';
 
     if (parentPhoneStandard) qualityReport.fieldsFound.parentPhoneStandard++;
     else if (parentPhoneLegacy) qualityReport.fieldsFound.parentPhoneLegacy++;

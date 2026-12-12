@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Search, ChevronUp, ChevronDown, Filter } from 'lucide-react';
+import { Search, ChevronUp, ChevronDown } from 'lucide-react';
 
 export interface Column<T> {
   key: string;

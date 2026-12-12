@@ -31,11 +31,16 @@ export const ExamBuilder: React.FC = () => {
   const fetchExams = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
+      let query = supabase
         .from('exams')
         .select('*')
-        .eq('academic_year_id', selectedYearId || '')
         .order('created_at', { ascending: false });
+
+      if (selectedYearId) {
+        query = query.eq('academic_year_id', selectedYearId);
+      }
+
+      const { data, error } = await query;
 
       if (error) throw error;
       setExams(data || []);

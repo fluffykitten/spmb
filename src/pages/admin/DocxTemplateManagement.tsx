@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
+import { deleteDocxTemplateFile } from '../../lib/docxTemplateManager';
 import { DataTable, Column } from '../../components/shared/DataTable';
 import { ConfirmDialog } from '../../components/shared/ConfirmDialog';
 import { DocxTemplateWizard } from '../../components/admin/DocxTemplateWizard';
-import { Plus, Edit2, Trash2, FileText, Eye, Settings } from 'lucide-react';
+import { Plus, Edit2, Trash2, FileText, Settings, AlertCircle } from 'lucide-react';
 import { LetterheadManager } from '../../components/admin/LetterheadManager';
 
 interface DocxTemplate {
@@ -12,6 +13,7 @@ interface DocxTemplate {
   description: string | null;
   template_format: string;
   template_type: string;
+  docx_template_url?: string | null;
   docx_variables: string[];
   access_rule: string;
   required_status: string[];
@@ -25,13 +27,13 @@ interface DocxTemplate {
 export const DocxTemplateManagement: React.FC = () => {
   const [templates, setTemplates] = useState<DocxTemplate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<{ isOpen: boolean; templateId: string | null }>({
     isOpen: false,
     templateId: null
   });
   const [editingTemplate, setEditingTemplate] = useState<DocxTemplate | null>(null);
   const [isCreating, setIsCreating] = useState(false);
-  const [showLetterheadConfig, setShowLetterheadConfig] = useState(false);
   const [activeTab, setActiveTab] = useState<'templates' | 'letterhead'>('templates');
 
   useEffect(() => {
@@ -41,6 +43,7 @@ export const DocxTemplateManagement: React.FC = () => {
   const fetchTemplates = async () => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const { data, error } = await supabase
         .from('letter_templates')
         .select('*')
@@ -51,6 +54,7 @@ export const DocxTemplateManagement: React.FC = () => {
       setTemplates(data || []);
     } catch (error) {
       console.error('Error fetching templates:', error);
+      setErrorMsg('Gagal memuat daftar template DOCX: ' + (error as Error).message);
     } finally {
       setLoading(false);
     }
@@ -58,21 +62,33 @@ export const DocxTemplateManagement: React.FC = () => {
 
   const handleDelete = async (templateId: string) => {
     try {
+      setErrorMsg(null);
+      const target = templates.find((t) => t.id === templateId);
+
       const { error } = await supabase
         .from('letter_templates')
         .delete()
         .eq('id', templateId);
 
       if (error) throw error;
+
+      if (target?.docx_template_url) {
+        await deleteDocxTemplateFile(target.docx_template_url);
+      }
+
       await fetchTemplates();
       setDeleteDialog({ isOpen: false, templateId: null });
     } catch (error) {
       console.error('Error deleting template:', error);
+      const message = 'Gagal menghapus template: ' + (error as Error).message;
+      setErrorMsg(message);
+      alert(message);
     }
   };
 
   const toggleActive = async (templateId: string, currentStatus: boolean) => {
     try {
+      setErrorMsg(null);
       const { error } = await supabase
         .from('letter_templates')
         .update({ is_active: !currentStatus })
@@ -82,6 +98,9 @@ export const DocxTemplateManagement: React.FC = () => {
       await fetchTemplates();
     } catch (error) {
       console.error('Error toggling template status:', error);
+      const message = 'Gagal mengubah status template: ' + (error as Error).message;
+      setErrorMsg(message);
+      alert(message);
     }
   };
 
@@ -117,7 +136,7 @@ export const DocxTemplateManagement: React.FC = () => {
           <div className="font-medium text-gray-700 capitalize">{item.access_rule}</div>
           {item.access_rule === 'status_based' && (
             <div className="text-gray-500 mt-0.5">
-              {item.required_status.join(', ')}
+              {(item.required_status || []).join(', ')}
             </div>
           )}
         </div>
@@ -190,7 +209,7 @@ export const DocxTemplateManagement: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Template DOCX Self-Service</h2>
           <p className="text-gray-600 mt-1">Kelola template dokumen untuk siswa</p>
@@ -203,6 +222,13 @@ export const DocxTemplateManagement: React.FC = () => {
           Buat Template Baru
         </button>
       </div>
+
+      {errorMsg && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-red-800">{errorMsg}</p>
+        </div>
+      )}
 
       <div className="flex gap-2 border-b border-gray-200">
         <button

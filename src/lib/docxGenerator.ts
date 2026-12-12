@@ -63,12 +63,13 @@ export const loadImageAsBase64 = async (
     }
 
     const arrayBuffer = await data.arrayBuffer();
-    const base64 = btoa(
-      new Uint8Array(arrayBuffer).reduce(
-        (data, byte) => data + String.fromCharCode(byte),
-        ''
-      )
-    );
+    const bytes = new Uint8Array(arrayBuffer);
+    const chunkSize = 0x8000;
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    const base64 = btoa(binary);
 
     const mimeType = data.type || 'image/png';
     return `data:${mimeType};base64,${base64}`;
@@ -97,61 +98,55 @@ const getImageSize = (base64Image: string): Promise<{ width: number; height: num
   });
 };
 
-const imageOptions = {
-  centered: false,
-  getImage: (tagValue: string) => {
-    if (!tagValue || !tagValue.startsWith('data:')) {
-      return null;
+const computeCappedImageSize = async (base64Image: string): Promise<[number, number]> => {
+  try {
+    const size = await getImageSize(base64Image);
+    const maxWidth = 150;
+    const maxHeight = 150;
+    let width = size.width;
+    let height = size.height;
+
+    if (width > maxWidth || height > maxHeight) {
+      const ratio = Math.min(maxWidth / width, maxHeight / height);
+      width = Math.floor(width * ratio);
+      height = Math.floor(height * ratio);
     }
 
-    const base64Data = tagValue.split(',')[1];
-    const binaryString = atob(base64Data);
-    const bytes = new Uint8Array(binaryString.length);
-    for (let i = 0; i < binaryString.length; i++) {
-      bytes[i] = binaryString.charCodeAt(i);
-    }
-    return bytes;
-  },
-  getSize: async (img: Uint8Array, tagValue: string) => {
-    try {
-      const size = await getImageSize(tagValue);
-
-      const maxWidth = 150;
-      const maxHeight = 150;
-
-      let width = size.width;
-      let height = size.height;
-
-      if (width > maxWidth || height > maxHeight) {
-        const ratio = Math.min(maxWidth / width, maxHeight / height);
-        width = Math.floor(width * ratio);
-        height = Math.floor(height * ratio);
-      }
-
-      return [width, height];
-    } catch (error) {
-      console.error('Error getting image size:', error);
-      return [100, 100];
-    }
+    return [width, height];
+  } catch (error) {
+    console.error('Error getting image size:', error);
+    return [100, 100];
   }
 };
+
+const createImageModule = (imageSizes: Map<string, [number, number]>) =>
+  new ImageModule({
+    centered: false,
+    getImage: (tagValue: string) => {
+      if (!tagValue || !tagValue.startsWith('data:')) {
+        return null;
+      }
+
+      const base64Data = tagValue.split(',')[1];
+      const binaryString = atob(base64Data);
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      return bytes;
+    },
+    getSize: (_img: Uint8Array, tagValue: string) => {
+      return imageSizes.get(tagValue) || [100, 100];
+    }
+  });
 
 export const generateDocxFromTemplate = async (
   options: DocxGenerationOptions
 ): Promise<Blob> => {
-  const { templateUrl, variables, letterheadConfig, layoutConfig, fileName } = options;
+  const { templateUrl, variables, letterheadConfig, layoutConfig } = options;
 
   const templateBuffer = await loadDocxTemplate(templateUrl);
   const zip = new PizZip(templateBuffer);
-
-  const imageModule = new ImageModule(imageOptions);
-
-  const doc = new Docxtemplater(zip, {
-    paragraphLoop: true,
-    linebreaks: true,
-    modules: [imageModule],
-    nullGetter: () => ''
-  });
 
   const dataForTemplate: Record<string, any> = { ...variables };
 
@@ -209,6 +204,28 @@ export const generateDocxFromTemplate = async (
       dataForTemplate.school_email = letterheadConfig.school_email;
     }
   }
+
+  const imageSizes = new Map<string, [number, number]>();
+  const uniqueImages = new Set<string>();
+  for (const val of Object.values(dataForTemplate)) {
+    if (typeof val === 'string' && val.startsWith('data:image/')) {
+      uniqueImages.add(val);
+    }
+  }
+  await Promise.all(
+    Array.from(uniqueImages).map(async (imgData) => {
+      imageSizes.set(imgData, await computeCappedImageSize(imgData));
+    })
+  );
+
+  const imageModule = createImageModule(imageSizes);
+
+  const doc = new Docxtemplater(zip, {
+    paragraphLoop: true,
+    linebreaks: true,
+    modules: [imageModule],
+    nullGetter: () => ''
+  });
 
   doc.render(dataForTemplate);
 

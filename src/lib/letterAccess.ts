@@ -106,11 +106,17 @@ export async function trackLetterDownload(letterId: string) {
   });
 
   if (error) {
+    const { data: existing } = await supabase
+      .from('generated_letters')
+      .select('download_count')
+      .eq('id', letterId)
+      .maybeSingle();
+
     const { error: updateError } = await supabase
       .from('generated_letters')
       .update({
         downloaded_at: new Date().toISOString(),
-        download_count: supabase.raw('download_count + 1')
+        download_count: (existing?.download_count || 0) + 1
       })
       .eq('id', letterId);
 

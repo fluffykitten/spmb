@@ -39,11 +39,10 @@ export async function uploadApplicantDocument(
 ) {
   try {
     const timestamp = Date.now();
-    const fileExt = file.name.split('.').pop();
     const fileName = `${timestamp}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
     const filePath = `documents/${fileName}`;
 
-    const { data: uploadData, error: uploadError } = await supabase.storage
+    const { error: uploadError } = await supabase.storage
       .from('applicant-documents')
       .upload(filePath, file, {
         cacheControl: '3600',
@@ -296,12 +295,12 @@ export async function getAllDocumentStats() {
       downloadsByDoc.set(record.document_id, current + record.download_count);
     });
 
-    let mostDownloadedDoc = null;
+    let mostDownloadedDocName: string | null = null;
     let maxDownloads = 0;
     downloadsByDoc.forEach((count, docId) => {
       if (count > maxDownloads) {
         maxDownloads = count;
-        mostDownloadedDoc = documents?.find(d => d.id === docId);
+        mostDownloadedDocName = documents?.find(d => d.id === docId)?.name ?? null;
       }
     });
 
@@ -309,8 +308,8 @@ export async function getAllDocumentStats() {
       data: {
         totalDocuments,
         totalDownloads,
-        mostDownloadedDocument: mostDownloadedDoc ? {
-          name: mostDownloadedDoc.name,
+        mostDownloadedDocument: mostDownloadedDocName ? {
+          name: mostDownloadedDocName,
           downloads: maxDownloads
         } : null
       },

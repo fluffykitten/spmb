@@ -62,7 +62,7 @@ export const InterviewBooking: React.FC = () => {
 
       const { data: applicantData } = await supabase
         .from('applicants')
-        .select('id')
+        .select('id, interview_status')
         .eq('user_id', user.id)
         .maybeSingle();
 
@@ -70,7 +70,7 @@ export const InterviewBooking: React.FC = () => {
         setApplicantId(applicantData.id);
         await Promise.all([
           loadConfig(),
-          loadRequests(applicantData.id)
+          loadRequests(applicantData.id, applicantData.interview_status)
         ]);
       }
     } catch (error) {
@@ -116,7 +116,17 @@ export const InterviewBooking: React.FC = () => {
     }
   };
 
-  const loadRequests = async (appId: string) => {
+  const loadRequests = async (appId: string, applicantInterviewStatus?: string | null) => {
+    let resolvedStatus = applicantInterviewStatus;
+    if (resolvedStatus === undefined) {
+      const { data: appRow } = await supabase
+        .from('applicants')
+        .select('interview_status')
+        .eq('id', appId)
+        .maybeSingle();
+      resolvedStatus = appRow?.interview_status;
+    }
+
     const { data } = await supabase
       .from('interview_requests')
       .select('*')
@@ -124,7 +134,12 @@ export const InterviewBooking: React.FC = () => {
       .order('created_at', { ascending: false });
 
     if (data) {
-      setRequests(data);
+      const mapped = data.map((req: InterviewRequest) =>
+        req.status === 'approved' && resolvedStatus === 'completed'
+          ? { ...req, status: 'completed' as const }
+          : req
+      );
+      setRequests(mapped);
     }
   };
 
@@ -136,11 +151,17 @@ export const InterviewBooking: React.FC = () => {
     return `${String(endHours).padStart(2, '0')}:${String(endMinutes).padStart(2, '0')}`;
   };
 
-  const isDayDisabled = (dateString: string): boolean => {
-    const date = new Date(dateString);
-    const dayOfWeek = date.getDay();
+  const parseLocalDate = (dateString: string): Date | null => {
+    if (!dateString) return null;
+    const parts = dateString.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  };
 
-    return dayOfWeek === 0;
+  const isDayDisabled = (dateString: string): boolean => {
+    const date = parseLocalDate(dateString);
+    if (!date) return true;
+    return date.getDay() === 0;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -148,6 +169,22 @@ export const InterviewBooking: React.FC = () => {
 
     if (!applicantId) {
       alert('Anda harus melengkapi form pendaftaran terlebih dahulu');
+      return;
+    }
+
+    const proposedDate = parseLocalDate(formData.proposed_date);
+    if (!proposedDate) {
+      alert('Tanggal interview tidak valid.');
+      return;
+    }
+
+    const minNoticeDays = Number(config?.interview_min_days_notice ?? 1);
+    const minDate = new Date();
+    minDate.setHours(0, 0, 0, 0);
+    minDate.setDate(minDate.getDate() + Math.max(0, minNoticeDays));
+
+    if (proposedDate < minDate) {
+      alert(`Tanggal interview minimal H+${Math.max(0, minNoticeDays)} dari hari ini.`);
       return;
     }
 

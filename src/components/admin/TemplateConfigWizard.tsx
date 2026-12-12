@@ -98,7 +98,7 @@ export const TemplateConfigWizard: React.FC<TemplateConfigWizardProps> = ({
 
   const [saving, setSaving] = useState(false);
 
-  const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  const [, setUploadedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [detectedVariables, setDetectedVariables] = useState<DetectedVariable[]>([]);
@@ -212,7 +212,7 @@ export const TemplateConfigWizard: React.FC<TemplateConfigWizardProps> = ({
     try {
       setSaving(true);
 
-      const variables = (htmlContent.match(/\{\{([^}]+)\}\}/g) || []).map(v => v);
+      const variables = (htmlContent.match(/\{\{([^}]+)\}\}/g) || []).map((v: string) => v);
 
       const templateData = {
         name,

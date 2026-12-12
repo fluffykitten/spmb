@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { Settings, School, Mail, Palette, Image, Users } from 'lucide-react';
+import { Settings, School, Mail, Palette, Image, Users, AlertCircle, Calendar } from 'lucide-react';
 
 type TabType = 'system' | 'identity' | 'slideshow' | 'status' | 'email' | 'interviewers';
 
@@ -46,7 +47,7 @@ export const Configuration: React.FC = () => {
       </div>
 
       <div>
-        {activeTab === 'system' && <SystemSettings />}
+        {activeTab === 'system' && <SystemSettings onOpenIdentity={() => setActiveTab('identity')} />}
         {activeTab === 'identity' && <SchoolIdentity />}
         {activeTab === 'slideshow' && <SlideshowManager />}
         {activeTab === 'interviewers' && <InterviewersManager />}
@@ -57,18 +58,26 @@ export const Configuration: React.FC = () => {
   );
 };
 
-const SystemSettings: React.FC = () => {
+interface SystemSettingsProps {
+  onOpenIdentity: () => void;
+}
+
+const SystemSettings: React.FC<SystemSettingsProps> = ({ onOpenIdentity }) => {
   const [settings, setSettings] = useState({
-    school_name: '',
-    school_logo: '',
     login_announcement: '',
     registration_open: true,
     registration_start: '',
     registration_end: '',
-    max_quota: 100
+    max_quota: 100,
+    registration_message: '',
+    interview_location: 'Ruang Wawancara Sekolah',
+    interview_start_hour: '08:00',
+    interview_end_hour: '15:00',
+    interview_min_days_notice: 1
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     fetchSettings();
@@ -77,22 +86,26 @@ const SystemSettings: React.FC = () => {
   const fetchSettings = async () => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const keys = Object.keys(settings);
       const { data, error } = await supabase
         .from('app_config')
-        .select('*')
+        .select('key, value')
         .in('key', keys);
 
       if (error) throw error;
 
       const settingsMap: Record<string, any> = {};
       (data || []).forEach((item) => {
-        settingsMap[item.key] = item.value;
+        if (item.value !== null && item.value !== undefined) {
+          settingsMap[item.key] = item.value;
+        }
       });
 
       setSettings((prev) => ({ ...prev, ...settingsMap }));
     } catch (error) {
       console.error('Error fetching settings:', error);
+      setErrorMsg('Gagal memuat pengaturan sistem: ' + (error as Error).message);
     } finally {
       setLoading(false);
     }
@@ -101,31 +114,27 @@ const SystemSettings: React.FC = () => {
   const handleSave = async () => {
     try {
       setSaving(true);
+      setErrorMsg(null);
 
+      const nowIso = new Date().toISOString();
       const updates = Object.entries(settings).map(([key, value]) => ({
         key,
         value,
-        updated_at: new Date().toISOString()
+        updated_at: nowIso
       }));
 
-      for (const update of updates) {
-        const { error } = await supabase
-          .from('app_config')
-          .upsert(
-            { key: update.key, value: update.value, updated_at: update.updated_at },
-            { onConflict: 'key' }
-          );
+      const { error } = await supabase
+        .from('app_config')
+        .upsert(updates, { onConflict: 'key' });
 
-        if (error) {
-          console.error(`Error upserting ${update.key}:`, error);
-          throw error;
-        }
-      }
+      if (error) throw error;
 
-      alert('Pengaturan berhasil disimpan! Perubahan akan terlihat di homepage.');
+      alert('Pengaturan sistem berhasil disimpan!');
     } catch (error) {
       console.error('Error saving settings:', error);
-      alert('Gagal menyimpan pengaturan: ' + (error as Error).message);
+      const message = 'Gagal menyimpan pengaturan: ' + (error as Error).message;
+      setErrorMsg(message);
+      alert(message);
     } finally {
       setSaving(false);
     }
@@ -137,52 +146,40 @@ const SystemSettings: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-red-800">{errorMsg}</p>
+        </div>
+      )}
+
+      <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-center justify-between gap-4">
+        <p className="text-sm text-blue-900">
+          Nama sekolah, logo, kontak, dan tampilan halaman depan dikelola di tab{' '}
+          <button
+            type="button"
+            onClick={onOpenIdentity}
+            className="font-semibold underline hover:text-blue-700"
+          >
+            Identitas Sekolah
+          </button>
+          .
+        </p>
+      </div>
+
       <div className="bg-white rounded-xl border border-slate-200 p-6">
-        <h3 className="text-lg font-semibold text-slate-800 mb-4">Informasi Sekolah</h3>
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">
-              Nama Sekolah
-            </label>
-            <input
-              type="text"
-              value={settings.school_name}
-              onChange={(e) => setSettings({ ...settings, school_name: e.target.value })}
-              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-              placeholder="SMA Negeri 1"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">
-              URL Logo Sekolah
-            </label>
-            <input
-              type="text"
-              value={settings.school_logo}
-              onChange={(e) => setSettings({ ...settings, school_logo: e.target.value })}
-              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-              placeholder="https://example.com/logo.png"
-            />
-            {settings.school_logo && (
-              <div className="mt-2">
-                <img src={settings.school_logo} alt="Logo Preview" className="h-20 w-20 object-contain border border-slate-200 rounded-lg p-2" />
-              </div>
-            )}
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">
-              Pengumuman Login
-            </label>
-            <textarea
-              value={settings.login_announcement}
-              onChange={(e) => setSettings({ ...settings, login_announcement: e.target.value })}
-              rows={4}
-              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-              placeholder="Pengumuman yang akan ditampilkan di halaman login..."
-            />
-          </div>
+        <h3 className="text-lg font-semibold text-slate-800 mb-4">Pengumuman Halaman Login</h3>
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-2">
+            Pengumuman Login
+          </label>
+          <textarea
+            value={settings.login_announcement}
+            onChange={(e) => setSettings({ ...settings, login_announcement: e.target.value })}
+            rows={4}
+            className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+            placeholder="Pengumuman yang akan ditampilkan di halaman login..."
+          />
         </div>
       </div>
 
@@ -198,11 +195,24 @@ const SystemSettings: React.FC = () => {
               className="h-5 w-5 text-blue-600 border-slate-300 rounded focus:ring-2 focus:ring-blue-500"
             />
             <label htmlFor="registration_open" className="text-sm font-medium text-slate-700">
-              Buka Pendaftaran
+              Buka Pendaftaran Akun Baru
             </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">
+              Pesan Saat Pendaftaran Ditutup (Opsional)
+            </label>
+            <input
+              type="text"
+              value={settings.registration_message}
+              onChange={(e) => setSettings({ ...settings, registration_message: e.target.value })}
+              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+              placeholder="Pendaftaran SPMB saat ini sedang ditutup."
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-2">
                 Tanggal Mulai
@@ -234,11 +244,82 @@ const SystemSettings: React.FC = () => {
             </label>
             <input
               type="number"
+              min={0}
               value={settings.max_quota}
-              onChange={(e) => setSettings({ ...settings, max_quota: parseInt(e.target.value) || 0 })}
+              onChange={(e) => {
+                const parsed = parseInt(e.target.value, 10);
+                setSettings({ ...settings, max_quota: Number.isNaN(parsed) ? 0 : Math.max(0, parsed) });
+              }}
               className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
               placeholder="100"
             />
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl border border-slate-200 p-6">
+        <div className="flex items-center gap-2 mb-4">
+          <Calendar className="h-5 w-5 text-slate-700" />
+          <h3 className="text-lg font-semibold text-slate-800">Pengaturan Jadwal Wawancara</h3>
+        </div>
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">
+              Lokasi Wawancara Default
+            </label>
+            <input
+              type="text"
+              value={settings.interview_location}
+              onChange={(e) => setSettings({ ...settings, interview_location: e.target.value })}
+              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+              placeholder="Ruang Wawancara Sekolah"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-2">
+                Jam Mulai (WIB)
+              </label>
+              <input
+                type="time"
+                value={settings.interview_start_hour}
+                onChange={(e) => setSettings({ ...settings, interview_start_hour: e.target.value })}
+                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-2">
+                Jam Selesai (WIB)
+              </label>
+              <input
+                type="time"
+                value={settings.interview_end_hour}
+                onChange={(e) => setSettings({ ...settings, interview_end_hour: e.target.value })}
+                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-2">
+                Minimal Pemberitahuan (Hari)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={settings.interview_min_days_notice}
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value, 10);
+                  setSettings({
+                    ...settings,
+                    interview_min_days_notice: Number.isNaN(parsed) ? 0 : Math.max(0, parsed)
+                  });
+                }}
+                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                placeholder="1"
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -291,7 +372,7 @@ const StatusManagement: React.FC = () => {
 
         <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
           <p className="text-sm text-amber-900">
-            <strong>Note:</strong> Customizable status management akan tersedia di versi mendatang. Status default sudah mencakup workflow PPDB yang umum digunakan.
+            <strong>Note:</strong> Customizable status management akan tersedia di versi mendatang. Status default sudah mencakup workflow SPMB yang umum digunakan.
           </p>
         </div>
       </div>
@@ -299,27 +380,251 @@ const StatusManagement: React.FC = () => {
   );
 };
 
+interface EmailTemplateRecord {
+  id: string;
+  template_key: string;
+  name: string;
+  subject: string;
+  html_body: string;
+  text_body: string;
+  is_active: boolean;
+}
+
 const EmailTemplates: React.FC = () => {
+  const [templates, setTemplates] = useState<EmailTemplateRecord[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [formState, setFormState] = useState({
+    name: '',
+    subject: '',
+    html_body: '',
+    text_body: '',
+    is_active: true
+  });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchTemplates();
+  }, []);
+
+  const selectTemplate = (tpl: EmailTemplateRecord) => {
+    setSelectedId(tpl.id);
+    setFormState({
+      name: tpl.name,
+      subject: tpl.subject,
+      html_body: tpl.html_body,
+      text_body: tpl.text_body,
+      is_active: tpl.is_active
+    });
+  };
+
+  const fetchTemplates = async () => {
+    try {
+      setLoading(true);
+      setErrorMsg(null);
+      const { data, error } = await supabase
+        .from('email_templates')
+        .select('id, template_key, name, subject, html_body, text_body, is_active')
+        .order('created_at', { ascending: true });
+
+      if (error) throw error;
+      const list = (data || []) as EmailTemplateRecord[];
+      setTemplates(list);
+      if (list.length > 0) {
+        const current = list.find((t) => t.id === selectedId) || list[0];
+        selectTemplate(current);
+      }
+    } catch (error) {
+      console.error('Error fetching email templates:', error);
+      setErrorMsg('Gagal memuat template email: ' + (error as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedId) return;
+
+    try {
+      setSaving(true);
+      setErrorMsg(null);
+      const { error } = await supabase
+        .from('email_templates')
+        .update({
+          name: formState.name,
+          subject: formState.subject,
+          html_body: formState.html_body,
+          text_body: formState.text_body,
+          is_active: formState.is_active,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', selectedId);
+
+      if (error) throw error;
+      await fetchTemplates();
+      alert('Template email berhasil disimpan!');
+    } catch (error) {
+      console.error('Error saving email template:', error);
+      const message = 'Gagal menyimpan template email: ' + (error as Error).message;
+      setErrorMsg(message);
+      alert(message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const selectedTemplate = templates.find((t) => t.id === selectedId) || null;
+
+  if (loading) {
+    return <div className="text-slate-600">Memuat template email...</div>;
+  }
+
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-6">
-      <div className="text-center py-12">
-        <Mail className="h-16 w-16 text-slate-400 mx-auto mb-4" />
-        <h3 className="text-lg font-semibold text-slate-800 mb-2">Email Templates</h3>
-        <p className="text-slate-600 mb-4">
-          Fitur email templates akan segera tersedia untuk mengirim notifikasi otomatis ke siswa.
-        </p>
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 max-w-2xl mx-auto text-left">
-          <p className="text-sm text-blue-900 mb-2">
-            <strong>Planned Features:</strong>
-          </p>
-          <ul className="text-sm text-blue-800 space-y-1 list-disc list-inside">
-            <li>Email untuk registrasi berhasil</li>
-            <li>Email notifikasi perubahan status</li>
-            <li>Email reminder untuk melengkapi data</li>
-            <li>Email acceptance/rejection letter</li>
-          </ul>
+    <div className="space-y-6">
+      {errorMsg && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-red-800">{errorMsg}</p>
         </div>
-      </div>
+      )}
+
+      {templates.length === 0 ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-12 text-center">
+          <Mail className="h-12 w-12 text-slate-400 mx-auto mb-3" />
+          <p className="text-slate-600">Belum ada template email di database.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2 h-fit">
+            <h3 className="text-sm font-semibold text-slate-700 px-2 pb-2 border-b border-slate-100">
+              Daftar Template Email
+            </h3>
+            {templates.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => selectTemplate(tpl)}
+                className={`w-full text-left p-3 rounded-lg border transition-colors ${
+                  selectedId === tpl.id
+                    ? 'bg-blue-50 border-blue-200 text-blue-900'
+                    : 'bg-white border-transparent hover:bg-slate-50 text-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-sm">{tpl.name}</span>
+                  <span
+                    className={`text-xs px-2 py-0.5 rounded-full ${
+                      tpl.is_active
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {tpl.is_active ? 'Aktif' : 'Nonaktif'}
+                  </span>
+                </div>
+                <div className="text-xs text-slate-500 mt-1 font-mono">{tpl.template_key}</div>
+              </button>
+            ))}
+          </div>
+
+          {selectedTemplate && (
+            <form
+              onSubmit={handleSave}
+              className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div>
+                  <h3 className="text-lg font-semibold text-slate-800">{selectedTemplate.name}</h3>
+                  <p className="text-xs text-slate-500 font-mono">Key: {selectedTemplate.template_key}</p>
+                </div>
+                <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={formState.is_active}
+                    onChange={(e) => setFormState({ ...formState, is_active: e.target.checked })}
+                    className="h-4 w-4 text-blue-600 border-slate-300 rounded"
+                  />
+                  Aktif
+                </label>
+              </div>
+
+              {selectedTemplate.template_key === 'interview_assigned' && (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-900">
+                  <strong>Variabel tersedia:</strong>{' '}
+                  <code>{'{{interviewer_name}}'}</code>, <code>{'{{student_name}}'}</code>,{' '}
+                  <code>{'{{registration_number}}'}</code>, <code>{'{{interview_date}}'}</code>,{' '}
+                  <code>{'{{interview_time}}'}</code>, <code>{'{{interview_type}}'}</code>,{' '}
+                  <code>{'{{meeting_link}}'}</code>, <code>{'{{admin_notes}}'}</code>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Nama Template *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formState.name}
+                  onChange={(e) => setFormState({ ...formState, name: e.target.value })}
+                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Subjek Email *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formState.subject}
+                  onChange={(e) => setFormState({ ...formState, subject: e.target.value })}
+                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  HTML Body *
+                </label>
+                <textarea
+                  required
+                  rows={6}
+                  value={formState.html_body}
+                  onChange={(e) => setFormState({ ...formState, html_body: e.target.value })}
+                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Plain Text Body *
+                </label>
+                <textarea
+                  required
+                  rows={5}
+                  value={formState.text_body}
+                  onChange={(e) => setFormState({ ...formState, text_body: e.target.value })}
+                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono text-xs"
+                />
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+                >
+                  {saving ? 'Menyimpan...' : 'Simpan Template'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -345,6 +650,8 @@ const SchoolIdentity: React.FC = () => {
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeAcademicYearName, setActiveAcademicYearName] = useState<string | null>(null);
 
   useEffect(() => {
     fetchIdentity();
@@ -353,22 +660,33 @@ const SchoolIdentity: React.FC = () => {
   const fetchIdentity = async () => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const keys = Object.keys(identity);
-      const { data, error } = await supabase
-        .from('app_config')
-        .select('*')
-        .in('key', keys);
+      const [configRes, activeYearRes] = await Promise.all([
+        supabase.from('app_config').select('key, value').in('key', keys),
+        supabase
+          .from('academic_years')
+          .select('name')
+          .eq('is_active', true)
+          .maybeSingle()
+      ]);
 
-      if (error) throw error;
+      if (configRes.error) throw configRes.error;
 
       const identityMap: Record<string, any> = {};
-      (data || []).forEach((item) => {
-        identityMap[item.key] = item.value;
+      (configRes.data || []).forEach((item) => {
+        if (item.value !== null && item.value !== undefined) {
+          identityMap[item.key] = item.value;
+        }
       });
 
       setIdentity((prev) => ({ ...prev, ...identityMap }));
+      if (!activeYearRes.error && activeYearRes.data?.name) {
+        setActiveAcademicYearName(activeYearRes.data.name);
+      }
     } catch (error) {
       console.error('Error fetching identity:', error);
+      setErrorMsg('Gagal memuat identitas sekolah: ' + (error as Error).message);
     } finally {
       setLoading(false);
     }
@@ -377,38 +695,34 @@ const SchoolIdentity: React.FC = () => {
   const handleSave = async () => {
     try {
       setSaving(true);
+      setErrorMsg(null);
 
+      const nowIso = new Date().toISOString();
       const updates = Object.entries(identity).map(([key, value]) => ({
         key,
         value,
-        updated_at: new Date().toISOString()
+        updated_at: nowIso
       }));
 
-      for (const update of updates) {
-        const { error } = await supabase
-          .from('app_config')
-          .upsert(
-            { key: update.key, value: update.value, updated_at: update.updated_at },
-            { onConflict: 'key' }
-          );
+      const { error } = await supabase
+        .from('app_config')
+        .upsert(updates, { onConflict: 'key' });
 
-        if (error) {
-          console.error(`Error upserting ${update.key}:`, error);
-          throw error;
-        }
-      }
+      if (error) throw error;
 
       alert('Identitas sekolah berhasil disimpan! Perubahan akan terlihat di homepage.');
     } catch (error) {
       console.error('Error saving identity:', error);
-      alert('Gagal menyimpan identitas sekolah: ' + (error as Error).message);
+      const message = 'Gagal menyimpan identitas sekolah: ' + (error as Error).message;
+      setErrorMsg(message);
+      alert(message);
     } finally {
       setSaving(false);
     }
   };
 
   const handlePreview = () => {
-    window.open('/', '_blank');
+    window.open('/?preview=1', '_blank');
   };
 
   if (loading) {
@@ -418,6 +732,13 @@ const SchoolIdentity: React.FC = () => {
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-6">
       <h3 className="text-lg font-semibold text-slate-800 mb-6">Identitas Sekolah</h3>
+
+      {errorMsg && (
+        <div className="mb-6 bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-red-800">{errorMsg}</p>
+        </div>
+      )}
 
       <div className="space-y-6 max-w-3xl">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -436,7 +757,7 @@ const SchoolIdentity: React.FC = () => {
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">
-              Tahun Pelajaran *
+              Label Tahun Pelajaran (Landing Page) *
             </label>
             <input
               type="text"
@@ -445,6 +766,27 @@ const SchoolIdentity: React.FC = () => {
               className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
               placeholder="2024/2025"
             />
+            <p className="text-xs text-slate-500 mt-1">
+              Hanya untuk teks tampilan di homepage. Tahun ajaran pendaftaran aktif dikelola di{' '}
+              <Link to="/admin/academic-years" className="text-blue-600 hover:underline">
+                Kelola Tahun Ajaran
+              </Link>
+              {activeAcademicYearName && activeAcademicYearName !== identity.academic_year && (
+                <>
+                  {' '}
+                  (aktif: {activeAcademicYearName} —{' '}
+                  <button
+                    type="button"
+                    onClick={() => setIdentity({ ...identity, academic_year: activeAcademicYearName })}
+                    className="text-blue-600 hover:underline font-medium"
+                  >
+                    gunakan ini
+                  </button>
+                  )
+                </>
+              )}
+              .
+            </p>
           </div>
         </div>
 
@@ -677,6 +1019,7 @@ const SlideshowManager: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [editSlide, setEditSlide] = useState<any>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     fetchSlides();
@@ -685,6 +1028,7 @@ const SlideshowManager: React.FC = () => {
   const fetchSlides = async () => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const { data, error } = await supabase
         .from('slideshow_images')
         .select('*')
@@ -694,6 +1038,7 @@ const SlideshowManager: React.FC = () => {
       setSlides(data || []);
     } catch (error) {
       console.error('Error fetching slides:', error);
+      setErrorMsg('Gagal memuat gambar slideshow: ' + (error as Error).message);
     } finally {
       setLoading(false);
     }
@@ -703,6 +1048,7 @@ const SlideshowManager: React.FC = () => {
     if (!confirm('Apakah Anda yakin ingin menghapus gambar ini?')) return;
 
     try {
+      setErrorMsg(null);
       const { error } = await supabase
         .from('slideshow_images')
         .delete()
@@ -712,12 +1058,15 @@ const SlideshowManager: React.FC = () => {
       await fetchSlides();
     } catch (error) {
       console.error('Error deleting slide:', error);
-      alert('Gagal menghapus gambar');
+      const message = 'Gagal menghapus gambar: ' + (error as Error).message;
+      setErrorMsg(message);
+      alert(message);
     }
   };
 
   const handleToggleActive = async (id: string, isActive: boolean) => {
     try {
+      setErrorMsg(null);
       const { error } = await supabase
         .from('slideshow_images')
         .update({ is_active: !isActive })
@@ -727,7 +1076,9 @@ const SlideshowManager: React.FC = () => {
       await fetchSlides();
     } catch (error) {
       console.error('Error toggling active:', error);
-      alert('Gagal mengubah status');
+      const message = 'Gagal mengubah status: ' + (error as Error).message;
+      setErrorMsg(message);
+      alert(message);
     }
   };
 
@@ -739,23 +1090,31 @@ const SlideshowManager: React.FC = () => {
     if (targetIndex < 0 || targetIndex >= slides.length) return;
 
     try {
-      const currentSlide = slides[currentIndex];
-      const targetSlide = slides[targetIndex];
+      setErrorMsg(null);
+      const reordered = [...slides];
+      [reordered[currentIndex], reordered[targetIndex]] = [
+        reordered[targetIndex],
+        reordered[currentIndex]
+      ];
 
-      await supabase
-        .from('slideshow_images')
-        .update({ order_index: targetSlide.order_index })
-        .eq('id', currentSlide.id);
+      const results = await Promise.all(
+        reordered.map((item, idx) =>
+          supabase
+            .from('slideshow_images')
+            .update({ order_index: idx })
+            .eq('id', item.id)
+        )
+      );
 
-      await supabase
-        .from('slideshow_images')
-        .update({ order_index: currentSlide.order_index })
-        .eq('id', targetSlide.id);
+      const failed = results.find((r) => r.error);
+      if (failed?.error) throw failed.error;
 
       await fetchSlides();
     } catch (error) {
       console.error('Error reordering:', error);
-      alert('Gagal mengubah urutan');
+      const message = 'Gagal mengubah urutan: ' + (error as Error).message;
+      setErrorMsg(message);
+      alert(message);
     }
   };
 
@@ -765,6 +1124,13 @@ const SlideshowManager: React.FC = () => {
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-6">
+      {errorMsg && (
+        <div className="mb-6 bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-red-800">{errorMsg}</p>
+        </div>
+      )}
+
       <div className="flex items-center justify-between mb-6">
         <div>
           <h3 className="text-lg font-semibold text-slate-800">Manajemen Slideshow</h3>
@@ -981,10 +1347,16 @@ const SlideFormModal: React.FC<SlideFormModalProps> = ({ slide, onClose, onSucce
             </label>
             <input
               type="number"
+              min={0}
               value={formData.order_index}
-              onChange={(e) => setFormData({ ...formData, order_index: parseInt(e.target.value) })}
+              onChange={(e) => {
+                const parsed = parseInt(e.target.value, 10);
+                setFormData({
+                  ...formData,
+                  order_index: Number.isNaN(parsed) ? 0 : Math.max(0, parsed)
+                });
+              }}
               className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-              min="0"
             />
           </div>
 
@@ -1024,11 +1396,31 @@ const SlideFormModal: React.FC<SlideFormModalProps> = ({ slide, onClose, onSucce
   );
 };
 
+interface InterviewerRecord {
+  id: string;
+  user_id?: string | null;
+  full_name: string;
+  email: string;
+  phone?: string | null;
+  specialization?: string | null;
+  is_active: boolean;
+  email_notifications: boolean;
+  whatsapp_notifications: boolean;
+}
+
+interface AdminProfileOption {
+  user_id: string;
+  full_name: string | null;
+  email: string | null;
+}
+
 const InterviewersManager: React.FC = () => {
-  const [interviewers, setInterviewers] = useState<any[]>([]);
+  const [interviewers, setInterviewers] = useState<InterviewerRecord[]>([]);
+  const [adminProfiles, setAdminProfiles] = useState<AdminProfileOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [editInterviewer, setEditInterviewer] = useState<any>(null);
+  const [editInterviewer, setEditInterviewer] = useState<InterviewerRecord | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     fetchInterviewers();
@@ -1037,15 +1429,28 @@ const InterviewersManager: React.FC = () => {
   const fetchInterviewers = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('interviewers')
-        .select('*')
-        .order('full_name', { ascending: true });
+      setErrorMsg(null);
+      const [interviewersRes, profilesRes] = await Promise.all([
+        supabase
+          .from('interviewers')
+          .select('*')
+          .order('full_name', { ascending: true }),
+        supabase
+          .from('profiles')
+          .select('user_id, full_name, email')
+          .eq('role', 'admin')
+          .eq('is_active', true)
+          .order('full_name', { ascending: true })
+      ]);
 
-      if (error) throw error;
-      setInterviewers(data || []);
+      if (interviewersRes.error) throw interviewersRes.error;
+      setInterviewers((interviewersRes.data || []) as InterviewerRecord[]);
+      if (!profilesRes.error) {
+        setAdminProfiles((profilesRes.data || []) as AdminProfileOption[]);
+      }
     } catch (error) {
       console.error('Error fetching interviewers:', error);
+      setErrorMsg('Gagal memuat daftar interviewer: ' + (error as Error).message);
     } finally {
       setLoading(false);
     }
@@ -1055,6 +1460,7 @@ const InterviewersManager: React.FC = () => {
     if (!confirm('Apakah Anda yakin ingin menghapus interviewer ini?')) return;
 
     try {
+      setErrorMsg(null);
       const { error } = await supabase
         .from('interviewers')
         .delete()
@@ -1064,12 +1470,15 @@ const InterviewersManager: React.FC = () => {
       await fetchInterviewers();
     } catch (error) {
       console.error('Error deleting interviewer:', error);
-      alert('Gagal menghapus interviewer');
+      const message = 'Gagal menghapus interviewer: ' + (error as Error).message;
+      setErrorMsg(message);
+      alert(message);
     }
   };
 
   const handleToggleActive = async (id: string, isActive: boolean) => {
     try {
+      setErrorMsg(null);
       const { error } = await supabase
         .from('interviewers')
         .update({ is_active: !isActive })
@@ -1079,7 +1488,9 @@ const InterviewersManager: React.FC = () => {
       await fetchInterviewers();
     } catch (error) {
       console.error('Error toggling active:', error);
-      alert('Gagal mengubah status');
+      const message = 'Gagal mengubah status: ' + (error as Error).message;
+      setErrorMsg(message);
+      alert(message);
     }
   };
 
@@ -1089,6 +1500,13 @@ const InterviewersManager: React.FC = () => {
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-6">
+      {errorMsg && (
+        <div className="mb-6 bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-red-800">{errorMsg}</p>
+        </div>
+      )}
+
       <div className="flex items-center justify-between mb-6">
         <div>
           <h3 className="text-lg font-semibold text-slate-800">Manajemen Interviewer</h3>
@@ -1117,7 +1535,13 @@ const InterviewersManager: React.FC = () => {
               {interviewer.specialization && (
                 <div className="text-xs text-slate-500 mt-1">Spesialisasi: {interviewer.specialization}</div>
               )}
-              <div className="flex gap-2 mt-2">
+              <div className="flex gap-2 mt-2 flex-wrap">
+                {interviewer.user_id && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-purple-100 text-purple-700">
+                    <Users className="h-3 w-3" />
+                    Akun Terhubung
+                  </span>
+                )}
                 {interviewer.email_notifications && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-blue-100 text-blue-700">
                     <Mail className="h-3 w-3" />
@@ -1170,6 +1594,7 @@ const InterviewersManager: React.FC = () => {
       {(showAddModal || editInterviewer) && (
         <InterviewerFormModal
           interviewer={editInterviewer}
+          adminProfiles={adminProfiles}
           onClose={() => {
             setShowAddModal(false);
             setEditInterviewer(null);
@@ -1186,30 +1611,50 @@ const InterviewersManager: React.FC = () => {
 };
 
 interface InterviewerFormModalProps {
-  interviewer?: any;
+  interviewer?: InterviewerRecord | null;
+  adminProfiles: AdminProfileOption[];
   onClose: () => void;
   onSuccess: () => void;
 }
 
-const InterviewerFormModal: React.FC<InterviewerFormModalProps> = ({ interviewer, onClose, onSuccess }) => {
+const InterviewerFormModal: React.FC<InterviewerFormModalProps> = ({
+  interviewer,
+  adminProfiles,
+  onClose,
+  onSuccess
+}) => {
+  const initialPhone = interviewer?.phone || '';
   const [formData, setFormData] = useState({
+    user_id: interviewer?.user_id || '',
     full_name: interviewer?.full_name || '',
     email: interviewer?.email || '',
-    phone: interviewer?.phone || '',
+    phone: initialPhone,
     specialization: interviewer?.specialization || '',
     is_active: interviewer?.is_active ?? true,
     email_notifications: interviewer?.email_notifications ?? true,
-    whatsapp_notifications: interviewer?.whatsapp_notifications ?? true
+    whatsapp_notifications: initialPhone.trim() ? (interviewer?.whatsapp_notifications ?? true) : false
   });
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.full_name || !formData.email) {
+    if (!formData.full_name.trim() || !formData.email.trim()) {
       alert('Nama dan email wajib diisi');
       return;
     }
+
+    const trimmedPhone = formData.phone.trim();
+    const payload = {
+      user_id: formData.user_id || null,
+      full_name: formData.full_name.trim(),
+      email: formData.email.trim(),
+      phone: trimmedPhone || null,
+      specialization: formData.specialization.trim() || null,
+      is_active: formData.is_active,
+      email_notifications: formData.email_notifications,
+      whatsapp_notifications: trimmedPhone ? formData.whatsapp_notifications : false
+    };
 
     try {
       setSaving(true);
@@ -1217,14 +1662,14 @@ const InterviewerFormModal: React.FC<InterviewerFormModalProps> = ({ interviewer
       if (interviewer) {
         const { error } = await supabase
           .from('interviewers')
-          .update(formData)
+          .update(payload)
           .eq('id', interviewer.id);
 
         if (error) throw error;
       } else {
         const { error } = await supabase
           .from('interviewers')
-          .insert(formData);
+          .insert(payload);
 
         if (error) throw error;
       }
@@ -1240,7 +1685,7 @@ const InterviewerFormModal: React.FC<InterviewerFormModalProps> = ({ interviewer
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
         <div className="p-6 border-b border-slate-200">
           <h3 className="text-xl font-bold text-slate-800">
             {interviewer ? 'Edit Interviewer' : 'Tambah Interviewer'}
@@ -1248,6 +1693,35 @@ const InterviewerFormModal: React.FC<InterviewerFormModalProps> = ({ interviewer
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">
+              Hubungkan ke Akun Admin (Opsional)
+            </label>
+            <select
+              value={formData.user_id}
+              onChange={(e) => {
+                const selectedUserId = e.target.value;
+                const matched = adminProfiles.find((p) => p.user_id === selectedUserId);
+                setFormData((prev) => ({
+                  ...prev,
+                  user_id: selectedUserId,
+                  full_name: !prev.full_name && matched?.full_name ? matched.full_name : prev.full_name,
+                  email: !prev.email && matched?.email ? matched.email : prev.email
+                }));
+              }}
+              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+            >
+              <option value="">-- Tidak terhubung ke akun --</option>
+              {adminProfiles.map((p) => (
+                <option key={p.user_id} value={p.user_id}>
+                  {p.full_name || p.email || p.user_id} ({p.email})
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-slate-500 mt-1">
+              Menghubungkan akun admin memungkinkan filter & tracking pewawancara secara otomatis.
+            </p>
+          </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">
               Nama Lengkap *
@@ -1283,7 +1757,14 @@ const InterviewerFormModal: React.FC<InterviewerFormModalProps> = ({ interviewer
             <input
               type="tel"
               value={formData.phone}
-              onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+              onChange={(e) => {
+                const nextPhone = e.target.value;
+                setFormData((prev) => ({
+                  ...prev,
+                  phone: nextPhone,
+                  whatsapp_notifications: nextPhone.trim() ? prev.whatsapp_notifications : false
+                }));
+              }}
               className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
               placeholder="628123456789"
             />

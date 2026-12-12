@@ -7,7 +7,7 @@ interface RichContentRendererProps {
   inline?: boolean;
 }
 
-const sanitizeConfig: DOMPurify.Config = {
+const sanitizeConfig: Parameters<typeof DOMPurify.sanitize>[1] = {
   ALLOWED_TAGS: [
     'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike',
     'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'hr',

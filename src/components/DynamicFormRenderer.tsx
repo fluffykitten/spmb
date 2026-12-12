@@ -68,7 +68,6 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
     const error = errors[field.name];
     const fieldState = getFieldState(field);
     const charCount = getCharacterCount(field);
-    const hint = getFieldHint(field);
 
     const baseInputClasses = `w-full px-4 py-3 pr-10 border rounded-lg focus:ring-2 outline-none transition-all ${
       error
@@ -151,7 +150,8 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
           </div>
         );
 
-      case 'select':
+      case 'select': {
+        const hasEmptyOption = (field.options || []).some((opt) => opt.value === '');
         return (
           <select
             id={field.name}
@@ -161,13 +161,17 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
             required={field.required}
             className={baseInputClasses}
           >
-            {field.options?.map((option) => (
-              <option key={option.value} value={option.value}>
+            {!hasEmptyOption && (
+              <option value="">{field.placeholder || 'Pilih...'}</option>
+            )}
+            {field.options?.map((option, idx) => (
+              <option key={`${option.value}-${idx}`} value={option.value}>
                 {option.label}
               </option>
             ))}
           </select>
         );
+      }
 
       case 'radio':
         return (
@@ -210,7 +214,7 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-6">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {schema.map((field, index) => {
+        {schema.map((field) => {
           if (field.type === 'separator') {
             return (
               <div key={field.name} className="md:col-span-2 -mx-6 px-6 py-4 bg-gradient-to-r from-blue-50 to-slate-50 border-y border-slate-200 mt-6 first:mt-0 mb-2">

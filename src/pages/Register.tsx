@@ -1,33 +1,78 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
-import { School, AlertCircle, CheckCircle, ArrowLeft } from 'lucide-react';
+import { School, AlertCircle, CheckCircle, ArrowLeft, Eye, EyeOff, Mail } from 'lucide-react';
 import { validatePhoneNumber, formatPhoneNumber, sendWhatsAppNotification } from '../lib/whatsappNotification';
 
 export const Register: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
+  const [successMode, setSuccessMode] = useState<'none' | 'confirm_email' | 'signed_in'>('none');
   const [loading, setLoading] = useState(false);
   const [logoUrl, setLogoUrl] = useState('');
-  const { signUp, user } = useAuth();
+  const [registrationClosedReason, setRegistrationClosedReason] = useState<string | null>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { signUp, user, profile } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
     const fetchConfig = async () => {
-      const { data: logoData } = await supabase
+      const { data: configRows } = await supabase
         .from('app_config')
-        .select('value')
-        .eq('key', 'school_logo')
-        .maybeSingle();
+        .select('key, value')
+        .in('key', [
+          'school_logo',
+          'registration_open',
+          'registration_start',
+          'registration_end',
+          'registration_message'
+        ]);
 
-      if (logoData?.value) {
-        setLogoUrl(logoData.value as string);
+      if (!configRows) return;
+
+      const configMap: Record<string, any> = {};
+      configRows.forEach((row: { key: string; value: any }) => {
+        configMap[row.key] = row.value;
+      });
+
+      if (configMap.school_logo) {
+        setLogoUrl(configMap.school_logo as string);
+      }
+
+      const now = new Date();
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const regOpen = configMap.registration_open !== false && configMap.registration_open !== 'false';
+      const regStart = typeof configMap.registration_start === 'string' ? configMap.registration_start.trim() : '';
+      const regEnd = typeof configMap.registration_end === 'string' ? configMap.registration_end.trim() : '';
+      const customMessage =
+        typeof configMap.registration_message === 'string' ? configMap.registration_message.trim() : '';
+
+      const formatTanggal = (isoDate: string) =>
+        new Date(`${isoDate}T00:00:00`).toLocaleDateString('id-ID', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric'
+        });
+
+      if (!regOpen) {
+        setRegistrationClosedReason(customMessage || 'Pendaftaran SPMB saat ini sedang ditutup.');
+      } else if (regStart && todayStr < regStart) {
+        setRegistrationClosedReason(
+          `Pendaftaran SPMB belum dibuka. Pendaftaran dimulai pada ${formatTanggal(regStart)}.`
+        );
+      } else if (regEnd && todayStr > regEnd) {
+        setRegistrationClosedReason(
+          `Periode pendaftaran SPMB telah berakhir pada ${formatTanggal(regEnd)}.`
+        );
+      } else {
+        setRegistrationClosedReason(null);
       }
     };
 
@@ -35,10 +80,22 @@ export const Register: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (user) {
-      navigate('/student/dashboard');
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (user && profile) {
+      if (profile.role === 'admin') {
+        navigate('/admin/dashboard');
+      } else {
+        navigate('/student/dashboard');
+      }
     }
-  }, [user, navigate]);
+  }, [user, profile, navigate]);
 
   const validateForm = (): boolean => {
     if (!fullName.trim()) {
@@ -52,7 +109,7 @@ export const Register: React.FC = () => {
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    if (!emailRegex.test(email.trim())) {
       setError('Format email tidak valid');
       return false;
     }
@@ -83,7 +140,12 @@ export const Register: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    setSuccess(false);
+    setSuccessMode('none');
+
+    if (registrationClosedReason) {
+      setError(registrationClosedReason);
+      return;
+    }
 
     if (!validateForm()) {
       return;
@@ -91,67 +153,74 @@ export const Register: React.FC = () => {
 
     setLoading(true);
 
-    const timeout = setTimeout(() => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    timeoutRef.current = setTimeout(() => {
       setLoading(false);
       setError('Registrasi timeout. Silakan coba lagi.');
     }, 15000);
 
     try {
-      console.log('[Register] Attempting registration for:', email);
-      const { error } = await signUp(email, password, fullName);
+      const normalizedEmail = email.trim().toLowerCase();
+      const trimmedName = fullName.trim();
+      const formattedPhone = formatPhoneNumber(phoneNumber);
 
-      clearTimeout(timeout);
+      console.log('[Register] Attempting registration for:', normalizedEmail);
+      const { data, error: signUpError } = await signUp(
+        normalizedEmail,
+        password,
+        trimmedName,
+        formattedPhone
+      );
 
-      if (error) {
-        console.error('[Register] Registration error:', error);
-        if (error.message.includes('already registered') || error.message.includes('User already registered')) {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+
+      if (signUpError) {
+        console.error('[Register] Registration error:', signUpError);
+        const lower = signUpError.message.toLowerCase();
+        if (lower.includes('already registered') || lower.includes('already been registered')) {
           setError('Email sudah terdaftar. Silakan gunakan email lain atau login.');
-        } else if (error.message.includes('email')) {
-          setError('Silakan cek email Anda untuk konfirmasi pendaftaran.');
-        } else if (error.message.includes('rate limit')) {
+        } else if (lower.includes('rate limit') || lower.includes('too many requests')) {
           setError('Terlalu banyak percobaan. Tunggu beberapa menit.');
-        } else if (error.message.includes('Password')) {
+        } else if (lower.includes('password')) {
           setError('Password terlalu lemah. Gunakan minimal 6 karakter.');
         } else {
-          setError(error.message || 'Terjadi kesalahan saat mendaftar. Silakan coba lagi.');
+          setError(signUpError.message || 'Terjadi kesalahan saat mendaftar. Silakan coba lagi.');
         }
+        return;
+      }
+
+      // When email confirmation is enabled, Supabase returns an empty identities array for existing emails
+      if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        setError('Email sudah terdaftar. Silakan gunakan email lain atau login.');
+        return;
+      }
+
+      console.log('[Register] Registration successful');
+
+      if (data?.session) {
+        // Auto-signed-in (email confirmation disabled): send welcome WhatsApp notification
+        sendWhatsAppNotification({
+          phone: formattedPhone,
+          templateKey: 'registration_success',
+          variables: {
+            nama_lengkap: trimmedName,
+            email: normalizedEmail
+          }
+        }).then(result => {
+          if (!result.success) {
+            console.warn('WhatsApp notification skipped/failed:', result.error);
+          }
+        }).catch(err => {
+          console.error('Error sending WhatsApp notification:', err);
+        });
+
+        setSuccessMode('signed_in');
       } else {
-        console.log('[Register] Registration successful');
-
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session) {
-          const formattedPhone = formatPhoneNumber(phoneNumber);
-
-          await supabase
-            .from('profiles')
-            .update({ phone_number: formattedPhone })
-            .eq('user_id', session.user.id);
-
-          sendWhatsAppNotification({
-            phone: formattedPhone,
-            templateKey: 'registration_success',
-            variables: {
-              nama_lengkap: fullName,
-              email: email
-            }
-          }).then(result => {
-            if (result.success) {
-              console.log('WhatsApp notification sent successfully');
-            } else {
-              console.error('Failed to send WhatsApp notification:', result.error);
-            }
-          }).catch(err => {
-            console.error('Error sending WhatsApp notification:', err);
-          });
-        }
-
-        setSuccess(true);
-        setTimeout(() => {
-          navigate('/login');
-        }, 2000);
+        // Email confirmation enabled: instruct the user to verify email before logging in
+        setSuccessMode('confirm_email');
       }
     } catch (err) {
-      clearTimeout(timeout);
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
       console.error('[Register] Registration exception:', err);
       if (err instanceof TypeError && err.message.includes('fetch')) {
         setError('Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
@@ -163,24 +232,33 @@ export const Register: React.FC = () => {
     }
   };
 
-  if (success) {
+  if (successMode !== 'none') {
+    const isConfirmEmail = successMode === 'confirm_email';
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-slate-100 flex items-center justify-center p-4">
         <div className="w-full max-w-md">
           <div className="bg-white rounded-2xl shadow-xl p-8">
             <div className="text-center">
-              <div className="h-16 w-16 bg-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4">
-                <CheckCircle className="h-8 w-8 text-white" />
+              <div className={`h-16 w-16 rounded-full flex items-center justify-center mx-auto mb-4 ${isConfirmEmail ? 'bg-blue-600' : 'bg-emerald-600'}`}>
+                {isConfirmEmail ? (
+                  <Mail className="h-8 w-8 text-white" />
+                ) : (
+                  <CheckCircle className="h-8 w-8 text-white" />
+                )}
               </div>
-              <h2 className="text-2xl font-bold text-slate-800 mb-2">Registrasi Berhasil!</h2>
+              <h2 className="text-2xl font-bold text-slate-800 mb-2">
+                {isConfirmEmail ? 'Periksa Email Anda' : 'Registrasi Berhasil!'}
+              </h2>
               <p className="text-slate-600 mb-6">
-                Akun Anda telah berhasil dibuat. Anda akan diarahkan ke halaman login...
+                {isConfirmEmail
+                  ? `Kami telah mengirimkan link konfirmasi ke ${email.trim().toLowerCase()}. Silakan klik link tersebut untuk mengaktifkan akun Anda sebelum login.`
+                  : 'Akun Anda telah berhasil dibuat. Mengarahkan ke dashboard...'}
               </p>
               <Link
-                to="/login"
+                to={isConfirmEmail ? '/login' : '/student/dashboard'}
                 className="inline-block bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors"
               >
-                Ke Halaman Login
+                {isConfirmEmail ? 'Ke Halaman Login' : 'Masuk ke Dashboard'}
               </Link>
             </div>
           </div>
@@ -216,6 +294,13 @@ export const Register: React.FC = () => {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
+            {registrationClosedReason && (
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                <p className="text-sm text-amber-900">{registrationClosedReason}</p>
+              </div>
+            )}
+
             {error && (
               <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
                 <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
@@ -233,6 +318,7 @@ export const Register: React.FC = () => {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 required
+                autoComplete="name"
                 className="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
                 placeholder="Nama lengkap Anda"
                 disabled={loading}
@@ -249,6 +335,7 @@ export const Register: React.FC = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
+                autoComplete="email"
                 className="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
                 placeholder="nama@email.com"
                 disabled={loading}
@@ -265,6 +352,7 @@ export const Register: React.FC = () => {
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
                 required
+                autoComplete="tel"
                 className="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
                 placeholder="08123456789 atau 628123456789"
                 disabled={loading}
@@ -278,40 +366,62 @@ export const Register: React.FC = () => {
               <label htmlFor="password" className="block text-sm font-medium text-slate-700 mb-2">
                 Password
               </label>
-              <input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                className="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
-                placeholder="Minimal 6 karakter"
-                disabled={loading}
-              />
+              <div className="relative">
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  autoComplete="new-password"
+                  className="w-full px-4 py-3 pr-11 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
+                  placeholder="Minimal 6 karakter"
+                  disabled={loading}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                >
+                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
+              </div>
             </div>
 
             <div>
               <label htmlFor="confirmPassword" className="block text-sm font-medium text-slate-700 mb-2">
                 Konfirmasi Password
               </label>
-              <input
-                id="confirmPassword"
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-                className="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
-                placeholder="Ulangi password Anda"
-                disabled={loading}
-              />
+              <div className="relative">
+                <input
+                  id="confirmPassword"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                  autoComplete="new-password"
+                  className="w-full px-4 py-3 pr-11 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
+                  placeholder="Ulangi password Anda"
+                  disabled={loading}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label={showConfirmPassword ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}
+                >
+                  {showConfirmPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
+              </div>
             </div>
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || Boolean(registrationClosedReason)}
               className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-4 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {loading ? 'Memproses...' : 'Daftar Sekarang'}
+              {registrationClosedReason ? 'Pendaftaran Ditutup' : loading ? 'Memproses...' : 'Daftar Sekarang'}
             </button>
           </form>
 

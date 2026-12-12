@@ -222,27 +222,17 @@ export const ApplicationForm: React.FC = () => {
       let registrationNumber = existing?.registration_number;
 
       if (!registrationNumber) {
-        // Fetch new registration number from backend
+        // Generate registration number atomically via Supabase RPC
         try {
-          const token = localStorage.getItem('auth_token');
-          const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-          const res = await fetch(`${apiUrl}/api/applicants/generate-registration-number`, {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${token}`
-            }
-          });
-          if (res.ok) {
-            const result = await res.json();
-            if (result.data?.registration_number) {
-              registrationNumber = result.data.registration_number;
-            }
+          const { data: regNum, error: regError } = await supabase.rpc('generate_registration_number');
+          if (!regError && regNum) {
+            registrationNumber = regNum;
           }
         } catch (err) {
-          console.error('Failed to generate registration number from API:', err);
+          console.error('Failed to generate registration number via RPC:', err);
         }
 
-        // Fallback format if API fails for some reason
+        // Fallback format if RPC fails for some reason
         if (!registrationNumber) {
           const dateStr = new Date().toISOString().slice(2, 10).replace(/-/g, '');
           const randomStr = Math.floor(1000 + Math.random() * 9000).toString();

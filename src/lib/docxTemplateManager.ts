@@ -35,7 +35,12 @@ export interface GenerationStatus {
 
 export const getAvailableTemplatesForStudent = async (
   userId: string
-): Promise<{ templates: DocxTemplate[]; applicantStatus: string; error?: string }> => {
+): Promise<{
+  templates: DocxTemplate[];
+  applicantId: string | null;
+  applicantStatus: string;
+  error?: string;
+}> => {
   try {
     const { data: applicant, error: applicantError } = await supabase
       .from('applicants')
@@ -44,11 +49,21 @@ export const getAvailableTemplatesForStudent = async (
       .maybeSingle();
 
     if (applicantError) {
-      return { templates: [], applicantStatus: 'draft', error: applicantError.message };
+      return {
+        templates: [],
+        applicantId: null,
+        applicantStatus: 'draft',
+        error: applicantError.message
+      };
     }
 
     if (!applicant) {
-      return { templates: [], applicantStatus: 'draft', error: 'Applicant not found' };
+      return {
+        templates: [],
+        applicantId: null,
+        applicantStatus: 'draft',
+        error: 'Applicant not found'
+      };
     }
 
     const { data: templates, error: templatesError } = await supabase
@@ -60,7 +75,12 @@ export const getAvailableTemplatesForStudent = async (
       .order('name');
 
     if (templatesError) {
-      return { templates: [], applicantStatus: applicant.status, error: templatesError.message };
+      return {
+        templates: [],
+        applicantId: applicant.id,
+        applicantStatus: applicant.status,
+        error: templatesError.message
+      };
     }
 
     const availableTemplates = (templates || []).filter((template: any) => {
@@ -69,7 +89,7 @@ export const getAvailableTemplatesForStudent = async (
       }
 
       if (template.access_rule === 'status_based') {
-        return template.required_status.includes(applicant.status);
+        return (template.required_status || []).includes(applicant.status);
       }
 
       return false;
@@ -77,12 +97,14 @@ export const getAvailableTemplatesForStudent = async (
 
     return {
       templates: availableTemplates,
+      applicantId: applicant.id,
       applicantStatus: applicant.status
     };
   } catch (error) {
     console.error('Error fetching available templates:', error);
     return {
       templates: [],
+      applicantId: null,
       applicantStatus: 'draft',
       error: error instanceof Error ? error.message : 'Unknown error'
     };
@@ -209,6 +231,21 @@ export const uploadDocxTemplate = async (
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error'
     };
+  }
+};
+
+export const deleteDocxTemplateFile = async (filePath?: string | null): Promise<void> => {
+  if (!filePath) return;
+  try {
+    const { error } = await supabase.storage
+      .from('docx-templates')
+      .remove([filePath]);
+
+    if (error) {
+      console.error('Error removing docx template file:', error);
+    }
+  } catch (error) {
+    console.error('Exception removing docx template file:', error);
   }
 };
 

@@ -23,7 +23,7 @@ export const mapApplicantDataToVariables = (
   applicant: ApplicantData
 ): MappedVariables => {
   const dynamicData = applicant.dynamic_data || {};
-  const profile = applicant.profiles || {};
+  const profile: Record<string, any> = applicant.profiles || {};
 
   const today = new Date();
 

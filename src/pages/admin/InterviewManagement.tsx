@@ -38,6 +38,7 @@ interface InterviewRequest {
 
 interface Interviewer {
   id: string;
+  user_id?: string | null;
   full_name: string;
   email: string;
   specialization: string | null;
@@ -89,7 +90,7 @@ export const InterviewManagement: React.FC = () => {
       .subscribe();
 
     return () => {
-      interviewerSubscription.unsubscribe();
+      supabase.removeChannel(interviewerSubscription);
     };
   }, [selectedYearId]);
 
@@ -161,7 +162,7 @@ export const InterviewManagement: React.FC = () => {
     try {
       const { data, error } = await supabase
         .from('interviewers')
-        .select('id, full_name, email, specialization, is_active')
+        .select('id, user_id, full_name, email, specialization, is_active')
         .eq('is_active', true)
         .order('full_name', { ascending: true });
 
@@ -204,6 +205,47 @@ export const InterviewManagement: React.FC = () => {
     }
   };
 
+  const handleStartWawancaraSession = async (request: InterviewRequest) => {
+    try {
+      const { data: existing } = await supabase
+        .from('wawancara_interviews')
+        .select('id')
+        .eq('applicant_id', request.applicant_id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (existing?.id) {
+        navigate(`/admin/interview-session/${existing.id}`);
+        return;
+      }
+
+      const { data: { user } } = await supabase.auth.getUser();
+      const dd = request.applicant?.dynamic_data || {};
+      const { data: created, error: createError } = await supabase
+        .from('wawancara_interviews')
+        .insert({
+          interviewer_id: user?.id || null,
+          applicant_id: request.applicant_id,
+          candidate_name: dd.nama_lengkap || dd.full_name || '',
+          candidate_registration_no: request.applicant?.registration_number || '',
+          candidate_origin_school: dd.asal_sekolah || dd.sekolah_asal || dd.origin_school || '',
+          candidate_birth_date: dd.tanggal_lahir || dd.birth_date || null,
+          candidate_parent_name: dd.nama_ayah || dd.nama_orang_tua || dd.nama_wali || dd.parent_name || '',
+          status: 'draft',
+          academic_year_id: request.applicant?.academic_year_id || null,
+        })
+        .select('id')
+        .single();
+
+      if (createError) throw createError;
+      navigate(`/admin/interview-session/${created.id}`);
+    } catch (err) {
+      console.error('Error opening wawancara session:', err);
+      alert('Gagal membuka sesi wawancara');
+    }
+  };
+
   const handleResendEmail = async (request: InterviewRequest) => {
     if (!request.interviewer) {
       alert('Interviewer tidak ditemukan');
@@ -219,44 +261,31 @@ export const InterviewManagement: React.FC = () => {
     setResendingEmail(prev => ({ ...prev, [request.id]: true }));
 
     try {
-      const token = localStorage.getItem('auth_token');
-      const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+      const { data: result, error: fnError } = await supabase.functions.invoke('notify-interviewer', {
+        body: {
+          interview_request_id: request.id,
+          interviewer_id: request.interviewer.id,
+          interviewer_email: request.interviewer.email,
+          interviewer_name: request.interviewer.full_name,
+          student_name: getApplicantName(request.applicant),
+          registration_number: request.applicant.registration_number,
+          interview_date: format(new Date(request.proposed_date), 'EEEE, dd MMMM yyyy', { locale: localeId }),
+          interview_time: `${request.proposed_time_start.substring(0, 5)} - ${request.proposed_time_end.substring(0, 5)}`,
+          interview_type: request.proposed_type === 'online' ? 'Online' : 'Offline',
+          meeting_link: request.meeting_link || undefined,
+          admin_notes: request.admin_notes || undefined,
+        },
+      });
 
-      if (!token) {
-        throw new Error('Not authenticated');
+      if (fnError) {
+        throw fnError;
       }
 
-      const emailResponse = await fetch(
-        `${apiBase}/api/wawancara/notify-interviewer`,
-        {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            interview_request_id: request.id,
-            interviewer_id: request.interviewer.id,
-            interviewer_email: request.interviewer.email,
-            interviewer_name: request.interviewer.full_name,
-            student_name: getApplicantName(request.applicant),
-            registration_number: request.applicant.registration_number,
-            interview_date: format(new Date(request.proposed_date), 'EEEE, dd MMMM yyyy', { locale: localeId }),
-            interview_time: `${request.proposed_time_start.substring(0, 5)} - ${request.proposed_time_end.substring(0, 5)}`,
-            interview_type: request.proposed_type === 'online' ? 'Online' : 'Offline',
-            meeting_link: request.meeting_link || undefined,
-            admin_notes: request.admin_notes || undefined,
-          }),
-        }
-      );
-
-      const result = await emailResponse.json();
-
-      if (result.success) {
+      if (result?.success) {
         alert('Email berhasil dikirim ke interviewer!');
         await loadEmailLogs(request.id);
       } else {
-        alert(`Gagal mengirim email: ${result.error || 'Unknown error'}`);
+        alert(`Gagal mengirim email: ${result?.error || 'Unknown error'}`);
       }
     } catch (error) {
       console.error('Error sending email:', error);
@@ -552,7 +581,7 @@ export const InterviewManagement: React.FC = () => {
               {(request.status === 'approved' || request.status === 'completed') && (
                 <div className="flex gap-2 pt-4 border-t border-slate-200">
                   <button
-                    onClick={() => navigate('/admin/interview-session/new')}
+                    onClick={() => handleStartWawancaraSession(request)}
                     className="flex items-center gap-2 px-4 py-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700 transition-colors"
                   >
                     <ClipboardList className="h-4 w-4" />
@@ -718,26 +747,38 @@ const ReviewModal: React.FC<ReviewModalProps> = ({ request, interviewers, onRefr
       if (error) throw error;
 
       if (action === 'approve') {
-        // Auto-create wawancara interview record
+        // Auto-create wawancara interview record if it doesn't exist yet
         try {
-          const token = localStorage.getItem('auth_token');
-          const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-          const wawancaraRes = await fetch(`${apiBase}/api/wawancara/interviews/from-request`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${token}`
-            },
-            body: JSON.stringify({
-              applicant_id: request.applicant_id,
-              interview_request_id: request.id
-            })
-          });
-          const wawancaraResult = await wawancaraRes.json();
-          if (wawancaraResult.error) {
-            console.error('Failed to create wawancara record:', wawancaraResult.error);
-          } else {
-            console.log('[InterviewManagement] Wawancara record created:', wawancaraResult.data?.id);
+          const { data: existingWawancara } = await supabase
+            .from('wawancara_interviews')
+            .select('id')
+            .eq('applicant_id', request.applicant_id)
+            .limit(1);
+
+          if (!existingWawancara || existingWawancara.length === 0) {
+            const assignedInterviewer = interviewers.find(i => i.id === formData.interviewer_id);
+            const dd = request.applicant?.dynamic_data || {};
+            const { data: createdWawancara, error: wErr } = await supabase
+              .from('wawancara_interviews')
+              .insert({
+                interviewer_id: assignedInterviewer?.user_id || user.id,
+                applicant_id: request.applicant_id,
+                candidate_name: dd.nama_lengkap || dd.full_name || '',
+                candidate_registration_no: request.applicant?.registration_number || '',
+                candidate_origin_school: dd.asal_sekolah || dd.sekolah_asal || dd.origin_school || '',
+                candidate_birth_date: dd.tanggal_lahir || dd.birth_date || null,
+                candidate_parent_name: dd.nama_ayah || dd.nama_orang_tua || dd.nama_wali || dd.parent_name || '',
+                status: 'draft',
+                academic_year_id: (request.applicant as any)?.academic_year_id || null,
+              })
+              .select('id')
+              .single();
+
+            if (wErr) {
+              console.error('Failed to create wawancara record:', wErr);
+            } else {
+              console.log('[InterviewManagement] Wawancara record created:', createdWawancara?.id);
+            }
           }
         } catch (wawancaraError) {
           console.error('Error creating wawancara record:', wawancaraError);
@@ -795,36 +836,22 @@ const ReviewModal: React.FC<ReviewModalProps> = ({ request, interviewers, onRefr
         const selectedInterviewer = interviewers.find(i => i.id === formData.interviewer_id);
         if (selectedInterviewer) {
           try {
-            const token = localStorage.getItem('auth_token');
-            const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-
-            if (token) {
-              const studentName = getApplicantName(request.applicant);
-              await fetch(
-                `${apiBase}/api/wawancara/notify-interviewer`,
-                {
-                  method: 'POST',
-                  headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Content-Type': 'application/json',
-                  },
-                  body: JSON.stringify({
-                    interview_request_id: request.id,
-                    interviewer_id: selectedInterviewer.id,
-                    interviewer_email: selectedInterviewer.email,
-                    interviewer_name: selectedInterviewer.full_name,
-                    student_name: studentName,
-                    registration_number: request.applicant.registration_number,
-                    interview_date: format(new Date(request.proposed_date), 'EEEE, dd MMMM yyyy', { locale: localeId }),
-                    interview_time: `${request.proposed_time_start.substring(0, 5)} - ${request.proposed_time_end.substring(0, 5)}`,
-                    interview_type: request.proposed_type === 'online' ? 'Online' : 'Offline',
-                    meeting_link: formData.meeting_link || undefined,
-                    admin_notes: formData.admin_notes || undefined,
-                  }),
-                }
-              );
-              console.log('[InterviewManagement] Notified interviewer via Express API');
-            }
+            const studentName = getApplicantName(request.applicant);
+            await supabase.functions.invoke('notify-interviewer', {
+              body: {
+                interview_request_id: request.id,
+                interviewer_id: selectedInterviewer.id,
+                interviewer_email: selectedInterviewer.email,
+                interviewer_name: selectedInterviewer.full_name,
+                student_name: studentName,
+                registration_number: request.applicant.registration_number,
+                interview_date: format(new Date(request.proposed_date), 'EEEE, dd MMMM yyyy', { locale: localeId }),
+                interview_time: `${request.proposed_time_start.substring(0, 5)} - ${request.proposed_time_end.substring(0, 5)}`,
+                interview_type: request.proposed_type === 'online' ? 'Online' : 'Offline',
+                meeting_link: formData.meeting_link || undefined,
+                admin_notes: formData.admin_notes || undefined,
+              },
+            });
           } catch (interviewerNotifyError) {
             console.error('Error notifying interviewer:', interviewerNotifyError);
           }

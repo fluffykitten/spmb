@@ -5,6 +5,7 @@ import { calculateWeightedScore, getRecommendation, getStrengthsAndWeaknesses } 
 import type { Criteria, InterviewScore } from '../../lib/scoring';
 import { ArrowLeft, Printer, TrendingUp, TrendingDown, FileText, User, Calendar, Download, Loader2 } from 'lucide-react';
 import { generateInterviewReportPDF } from '../../lib/interviewReportPdf';
+import { supabase } from '../../lib/supabase';
 
 interface Interview {
     id: string;
@@ -25,18 +26,6 @@ interface Interview {
     notes: { question_id: string; question_text: string; answer_text: string }[];
 }
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-
-function getToken() { return localStorage.getItem('auth_token') || ''; }
-
-async function apiFetch(path: string) {
-    const res = await fetch(`${API_BASE}${path}`, {
-        headers: { 'Authorization': `Bearer ${getToken()}` },
-    });
-    if (!res.ok) throw new Error(`API error: ${res.status}`);
-    return res.json();
-}
-
 export default function InterviewReportPage() {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
@@ -50,13 +39,27 @@ export default function InterviewReportPage() {
     }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
     async function loadReport() {
+        if (!id) return;
         try {
             setLoading(true);
-            const [interviewRes, criteriaRes] = await Promise.all([
-                apiFetch(`/api/wawancara/interviews/${id}`),
-                apiFetch('/api/wawancara/criteria'),
+            const [interviewRes, scoresRes, notesRes, criteriaRes] = await Promise.all([
+                supabase
+                    .from('wawancara_interviews')
+                    .select('*, interviewer:profiles(full_name)')
+                    .eq('id', id)
+                    .single(),
+                supabase.from('wawancara_scores').select('*').eq('interview_id', id),
+                supabase.from('wawancara_notes').select('*').eq('interview_id', id),
+                supabase.from('wawancara_criteria').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
             ]);
-            setInterview(interviewRes.data);
+            if (interviewRes.error) throw interviewRes.error;
+            const iv = interviewRes.data as any;
+            setInterview({
+                ...iv,
+                interviewer_name: iv.interviewer?.full_name || '',
+                scores: scoresRes.data || [],
+                notes: notesRes.data || [],
+            });
             setCriteria(criteriaRes.data || []);
         } catch (err) {
             console.error('Load report error:', err);

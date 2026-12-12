@@ -8,6 +8,7 @@ interface PaymentUpdateModalProps {
   applicantId: string;
   applicantName: string;
   initialPaymentType?: 'entrance_fee' | 'administration_fee';
+  defaultSendWhatsApp?: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -26,6 +27,7 @@ export const PaymentUpdateModal: React.FC<PaymentUpdateModalProps> = ({
   applicantId,
   applicantName,
   initialPaymentType = 'entrance_fee',
+  defaultSendWhatsApp = true,
   onClose,
   onSuccess
 }) => {
@@ -43,7 +45,7 @@ export const PaymentUpdateModal: React.FC<PaymentUpdateModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [batchName, setBatchName] = useState<string | null>(null);
   const [phoneNumber, setPhoneNumber] = useState<string | null>(null);
-  const [sendWhatsAppNotification, setSendWhatsAppNotification] = useState(true);
+  const [sendWhatsAppNotification, setSendWhatsAppNotification] = useState(defaultSendWhatsApp);
 
   const [formData, setFormData] = useState({
     totalAmount: 0,

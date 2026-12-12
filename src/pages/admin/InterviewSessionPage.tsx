@@ -7,6 +7,8 @@ import {
     Save, CheckCircle2, ChevronDown, ChevronRight, Loader2, BookOpen,
     ArrowLeft, FileText, User, Calendar, Video, ExternalLink
 } from 'lucide-react';
+import { supabase } from '../../lib/supabase';
+import { getRecommendation } from '../../lib/scoring';
 
 interface Criteria {
     id: string; name: string; description: string; weight: number;
@@ -34,23 +36,6 @@ interface AutosaveData {
     scores: Record<string, { score: number; notes: string }>;
     question_scores: Record<string, number>;
     notes: Record<string, { question_text: string; answer_text: string }>;
-}
-
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-
-function getToken() { return localStorage.getItem('auth_token') || ''; }
-
-async function apiFetch(path: string, options: RequestInit = {}) {
-    const res = await fetch(`${API_BASE}${path}`, {
-        ...options,
-        headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${getToken()}`,
-            ...options.headers,
-        },
-    });
-    if (!res.ok) throw new Error(`API error: ${res.status}`);
-    return res.json();
 }
 
 export default function InterviewSessionPage() {
@@ -90,9 +75,9 @@ export default function InterviewSessionPage() {
     const handleAutosave = useCallback(async (data: unknown) => {
         if (!interviewId) return;
         const d = data as AutosaveData;
-        await apiFetch(`/api/wawancara/interviews/${interviewId}`, {
-            method: 'PUT',
-            body: JSON.stringify({
+        const { error } = await supabase
+            .from('wawancara_interviews')
+            .update({
                 candidate_name: d.candidate_name,
                 candidate_registration_no: d.candidate_registration_no,
                 candidate_origin_school: d.candidate_origin_school,
@@ -101,8 +86,10 @@ export default function InterviewSessionPage() {
                 general_notes: d.general_notes,
                 status: 'in_progress',
                 autosave_data: d,
-            }),
-        });
+                updated_at: new Date().toISOString(),
+            })
+            .eq('id', interviewId);
+        if (error) throw error;
     }, [interviewId]);
 
     const { status: autosaveStatus } = useAutosave({
@@ -121,9 +108,12 @@ export default function InterviewSessionPage() {
             setLoading(true);
             // Load criteria and questions
             const [criteriaRes, questionsRes] = await Promise.all([
-                apiFetch('/api/wawancara/criteria'),
-                apiFetch('/api/wawancara/questions'),
+                supabase.from('wawancara_criteria').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
+                supabase.from('wawancara_question_bank').select('*').order('sort_order', { ascending: true }),
             ]);
+
+            if (criteriaRes.error) throw criteriaRes.error;
+            if (questionsRes.error) throw questionsRes.error;
 
             const criteriaList = criteriaRes.data || [];
             const questionList = questionsRes.data || [];
@@ -137,8 +127,13 @@ export default function InterviewSessionPage() {
 
             // Load existing interview if editing
             if (id) {
-                const interviewRes = await apiFetch(`/api/wawancara/interviews/${id}`);
-                const interview = interviewRes.data;
+                const [ivRes, ivScoresRes, ivNotesRes] = await Promise.all([
+                    supabase.from('wawancara_interviews').select('*').eq('id', id).single(),
+                    supabase.from('wawancara_scores').select('*').eq('interview_id', id),
+                    supabase.from('wawancara_notes').select('*').eq('interview_id', id),
+                ]);
+                if (ivRes.error) throw ivRes.error;
+                const interview = ivRes.data;
                 if (interview) {
                     setCandidateName(interview.candidate_name || '');
                     setCandidateRegNo(interview.candidate_registration_no || '');
@@ -156,13 +151,13 @@ export default function InterviewSessionPage() {
                     } else {
                         // Build from saved scores
                         const scoreMap: Record<string, { score: number; notes: string }> = {};
-                        for (const s of interview.scores || []) {
+                        for (const s of ivScoresRes.data || []) {
                             scoreMap[s.criteria_id] = { score: s.score, notes: s.notes };
                         }
                         setScores(scoreMap);
 
                         const noteMap: Record<string, { question_text: string; answer_text: string }> = {};
-                        for (const n of interview.notes || []) {
+                        for (const n of ivNotesRes.data || []) {
                             if (n.question_id) {
                                 noteMap[n.question_id] = { question_text: n.question_text, answer_text: n.answer_text };
                             }
@@ -173,19 +168,14 @@ export default function InterviewSessionPage() {
                     // Load meeting link from interview_requests if linked
                     if (interview.applicant_id) {
                         try {
-                            const irRes = await fetch(`${API_BASE}/api/data/query`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${getToken()}` },
-                                body: JSON.stringify({
-                                    table: 'interview_requests',
-                                    select: 'meeting_link, proposed_type',
-                                    filters: [{ column: 'applicant_id', op: 'eq', value: interview.applicant_id }, { column: 'status', op: 'eq', value: 'approved' }],
-                                    limit: 1
-                                })
-                            });
-                            const irData = await irRes.json();
-                            if (irData.data?.[0]?.meeting_link) {
-                                setMeetingLink(irData.data[0].meeting_link);
+                            const { data: irData } = await supabase
+                                .from('interview_requests')
+                                .select('meeting_link, proposed_type')
+                                .eq('applicant_id', interview.applicant_id)
+                                .eq('status', 'approved')
+                                .limit(1);
+                            if (irData?.[0]?.meeting_link) {
+                                setMeetingLink(irData[0].meeting_link);
                             }
                         } catch (e) {
                             console.warn('Could not load meeting link:', e);
@@ -194,11 +184,17 @@ export default function InterviewSessionPage() {
                 }
             } else {
                 // Create new interview
-                const newRes = await apiFetch('/api/wawancara/interviews', {
-                    method: 'POST',
-                    body: JSON.stringify({}),
-                });
-                setInterviewId(newRes.data.id);
+                const { data: { user } } = await supabase.auth.getUser();
+                const { data: newInterview, error: createErr } = await supabase
+                    .from('wawancara_interviews')
+                    .insert({
+                        interviewer_id: user?.id || null,
+                        status: 'draft',
+                    })
+                    .select()
+                    .single();
+                if (createErr) throw createErr;
+                setInterviewId(newInterview.id);
             }
         } catch (err) {
             console.error('Load data error:', err);
@@ -254,31 +250,87 @@ export default function InterviewSessionPage() {
         try {
             // Save all scores first
             const scoreArray = Object.entries(scores).map(([criteria_id, { score, notes }]) => ({
-                criteria_id, score, notes
+                interview_id: interviewId,
+                criteria_id,
+                score,
+                notes: notes || '',
             }));
             if (scoreArray.length > 0) {
-                await apiFetch(`/api/wawancara/interviews/${interviewId}/scores`, {
-                    method: 'POST',
-                    body: JSON.stringify({ scores: scoreArray }),
-                });
+                const { error: scoreErr } = await supabase
+                    .from('wawancara_scores')
+                    .upsert(scoreArray, { onConflict: 'interview_id,criteria_id' });
+                if (scoreErr) throw scoreErr;
             }
 
             // Save all notes
-            const noteArray = Object.entries(questionNotes).map(([question_id, { question_text, answer_text }]) => ({
-                question_id, question_text, answer_text
-            }));
-            if (noteArray.length > 0) {
-                await apiFetch(`/api/wawancara/interviews/${interviewId}/notes`, {
-                    method: 'POST',
-                    body: JSON.stringify({ notes: noteArray }),
-                });
+            const noteEntries = Object.entries(questionNotes);
+            if (noteEntries.length > 0) {
+                await supabase
+                    .from('wawancara_notes')
+                    .delete()
+                    .eq('interview_id', interviewId);
+                const noteArray = noteEntries.map(([question_id, { question_text, answer_text }]) => ({
+                    interview_id: interviewId,
+                    question_id: question_id || null,
+                    question_text: question_text || '',
+                    answer_text: answer_text || '',
+                }));
+                const { error: noteErr } = await supabase
+                    .from('wawancara_notes')
+                    .insert(noteArray);
+                if (noteErr) throw noteErr;
             }
 
-            // Finalize
-            await apiFetch(`/api/wawancara/interviews/${interviewId}/finalize`, {
-                method: 'POST',
-                body: JSON.stringify({ final_recommendation: '' }),
-            });
+            // Compute weighted & total scores from active criteria
+            const weightMap = new Map(sections.map(s => [s.criteria.id, s.criteria.weight]));
+            let totalWeight = 0;
+            let weightedSum = 0;
+            let rawSum = 0;
+            let count = 0;
+            for (const [cid, val] of Object.entries(scores)) {
+                if (val.score === 0) continue;
+                const weight = weightMap.get(cid) ?? 5;
+                rawSum += val.score;
+                weightedSum += val.score * weight;
+                totalWeight += weight;
+                count++;
+            }
+
+            const totalScore = count > 0 ? Math.round((rawSum / count) * 100) / 100 : 0;
+            const weightedScore = totalWeight > 0 ? Math.round((weightedSum / totalWeight) * 100) / 100 : 0;
+            const recommendation = getRecommendation(weightedScore).label;
+
+            const { data: finalizedRow, error: finalizeErr } = await supabase
+                .from('wawancara_interviews')
+                .update({
+                    candidate_name: candidateName,
+                    candidate_registration_no: candidateRegNo,
+                    candidate_origin_school: candidateSchool,
+                    candidate_birth_date: candidateBirthDate || null,
+                    candidate_parent_name: candidateParent,
+                    general_notes: generalNotes,
+                    autosave_data: autosaveData,
+                    status: 'completed',
+                    total_score: totalScore,
+                    weighted_score: weightedScore,
+                    final_recommendation: recommendation,
+                    updated_at: new Date().toISOString(),
+                })
+                .eq('id', interviewId)
+                .select()
+                .single();
+            if (finalizeErr) throw finalizeErr;
+
+            if (finalizedRow?.applicant_id) {
+                await supabase
+                    .from('applicants')
+                    .update({
+                        interview_score: weightedScore,
+                        interview_status: 'completed',
+                        updated_at: new Date().toISOString(),
+                    })
+                    .eq('id', finalizedRow.applicant_id);
+            }
 
             navigate(`/admin/interview-session/${interviewId}/report`);
         } catch (err) {

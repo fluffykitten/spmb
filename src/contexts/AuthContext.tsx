@@ -1,44 +1,45 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 
 interface Profile {
   id: string;
   user_id: string;
   role: 'admin' | 'student';
+  full_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  phone_number?: string | null;
+  is_active?: boolean;
   created_at: string;
   updated_at: string;
 }
 
-interface UserData {
-  id: string;
-  email: string;
-  user_metadata?: { full_name?: string };
-}
-
-interface SessionData {
-  access_token: string;
-  user: UserData;
+interface SignUpResult {
+  data: { user: User | null; session: Session | null } | null;
+  error: Error | null;
 }
 
 interface AuthContextType {
-  user: UserData | null;
+  user: User | null;
   profile: Profile | null;
-  session: SessionData | null;
+  session: Session | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
-  signUp: (email: string, password: string, fullName: string, phoneNumber?: string) => Promise<{ error: Error | null }>;
+  signUp: (email: string, password: string, fullName: string, phoneNumber?: string) => Promise<SignUpResult>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<UserData | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [session, setSession] = useState<SessionData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [session, setSession] = useState<Session | null>(null);
+  const [authInitialized, setAuthInitialized] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
 
-  const fetchProfile = async (userId: string) => {
+  const fetchProfile = async (userId: string): Promise<Profile | null> => {
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -51,7 +52,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return null;
       }
 
-      return data;
+      return data as Profile | null;
     } catch (err) {
       console.error('[Auth] Exception fetching profile:', err);
       return null;
@@ -59,49 +60,79 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
-    // Check for existing session on mount
-    supabase.auth.getSession().then(({ data: { session } }: any) => {
-      (async () => {
-        setSession(session);
-        setUser(session?.user ?? null);
+    let mounted = true;
 
-        if (session?.user) {
-          const profileData = await fetchProfile(session.user.id);
-          setProfile(profileData);
-        }
-
-        setLoading(false);
-      })();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!mounted) return;
+      setSession(nextSession);
+      setUser(nextSession?.user ?? null);
+      if (!nextSession?.user) {
+        setProfile(null);
+      }
+      setAuthInitialized(true);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: string, session: any) => {
-      (async () => {
-        setSession(session);
-        setUser(session?.user ?? null);
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
-        if (session?.user) {
-          const profileData = await fetchProfile(session.user.id);
-          setProfile(profileData);
-        } else {
+  useEffect(() => {
+    if (!authInitialized) return;
+
+    if (!user?.id) {
+      setProfile(null);
+      setProfileLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setProfileLoading(true);
+
+    (async () => {
+      const profileData = await fetchProfile(user.id);
+      if (cancelled) return;
+
+      if (profileData && profileData.is_active === false) {
+        await supabase.auth.signOut();
+        if (!cancelled) {
+          setSession(null);
+          setUser(null);
           setProfile(null);
         }
+      } else {
+        setProfile(profileData);
+      }
 
-        setLoading(false);
-      })();
-    });
+      if (!cancelled) {
+        setProfileLoading(false);
+      }
+    })();
 
-    return () => subscription.unsubscribe();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [authInitialized, user?.id]);
 
   const signIn = async (email: string, password: string) => {
     try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
+      const normalizedEmail = email.trim().toLowerCase();
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
         password,
       });
 
       if (error) {
         return { error: error as Error };
+      }
+
+      if (data.user) {
+        const profileData = await fetchProfile(data.user.id);
+        if (profileData && profileData.is_active === false) {
+          await supabase.auth.signOut();
+          return { error: new Error('Akun Anda telah dinonaktifkan. Hubungi admin.') };
+        }
       }
 
       return { error: null };
@@ -110,26 +141,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const signUp = async (email: string, password: string, fullName: string, phoneNumber?: string) => {
+  const signUp = async (
+    email: string,
+    password: string,
+    fullName: string,
+    phoneNumber?: string
+  ): Promise<SignUpResult> => {
     try {
-      const { error } = await supabase.auth.signUp({
-        email,
+      const normalizedEmail = email.trim().toLowerCase();
+      const { data, error } = await supabase.auth.signUp({
+        email: normalizedEmail,
         password,
         options: {
           data: {
-            full_name: fullName,
-            phone_number: phoneNumber,
+            full_name: fullName.trim(),
+            phone_number: phoneNumber || null,
           },
         },
       });
 
       if (error) {
-        return { error: error as Error };
+        return { data: null, error: error as Error };
       }
 
-      return { error: null };
+      return { data: { user: data.user, session: data.session }, error: null };
     } catch (error) {
-      return { error: error as Error };
+      return { data: null, error: error as Error };
     }
   };
 
@@ -139,6 +176,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setProfile(null);
     setSession(null);
   };
+
+  const loading = !authInitialized || profileLoading;
 
   return (
     <AuthContext.Provider value={{ user, profile, session, loading, signIn, signUp, signOut }}>

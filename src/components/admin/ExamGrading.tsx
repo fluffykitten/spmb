@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { FileText, User, Clock, CheckCircle, XCircle, Save, Eye, AlertCircle, Award, Key, ThumbsUp, ThumbsDown, ShieldAlert, Download } from 'lucide-react';
 import { format } from 'date-fns';
 import { generateAdminExamReport, ExamReportData } from '../../lib/examReportGenerator';
+import { sendExamGradedNotification } from '../../lib/examNotifications';
 import { RichContentRenderer, RichContentStyles } from '../shared/RichContentRenderer';
 
 interface Attempt {
@@ -538,27 +539,35 @@ const GradingDetail: React.FC<GradingDetailProps> = ({ attemptId, onBack }) => {
       }
 
       console.log('[GradingDetail] Updating result with pass decision:', passDecision);
+      const resultUpdate: Record<string, any> = {
+        grading_status: 'completed',
+        graded_by: user.id,
+        graded_at: new Date().toISOString()
+      };
+      if (passDecision !== null) {
+        resultUpdate.passed = passDecision;
+      }
+
       const { error: resultError } = await supabase
         .from('exam_results')
-        .update({
-          passed: passDecision,
-          graded_by: user.id,
-          graded_at: new Date().toISOString()
-        })
+        .update(resultUpdate)
         .eq('attempt_id', attemptId);
 
       if (resultError) throw resultError;
 
-      console.log('[GradingDetail] Grades saved successfully');
+      if (attempt?.applicant_id && passDecision !== null) {
+        await supabase
+          .from('applicants')
+          .update({
+            exam_status: passDecision ? 'completed' : 'failed',
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', attempt.applicant_id);
+      }
 
-      console.log('[GradingDetail] Grades saved successfully');
-
-      // The notification is temporarily disabled to resolve typescript compilation errors
-      // if (notifResult.success) {
-      //   console.log('[GradingDetail] ✓ WhatsApp notification sent to student');
-      // } else {
-      //   console.warn('[GradingDetail] ⚠ WhatsApp notification failed:', notifResult.error);
-      // }
+      sendExamGradedNotification(attemptId).catch(err => {
+        console.warn('[GradingDetail] WhatsApp notification failed:', err);
+      });
 
       alert('Penilaian berhasil disimpan');
       await loadAttemptDetail();

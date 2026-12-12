@@ -299,7 +299,6 @@ export const insertLetterheadHeader = async (
     let contentTypesXml = zip.file('[Content_Types].xml')?.asText() || '';
     if (contentTypesXml) {
       const imageContentType = imageExt === 'png' ? 'image/png' : 'image/jpeg';
-      const imageExtension = `.${imageExt}`;
 
       const extensionPattern = new RegExp(`<Default Extension="${imageExt}"[^>]*\/>`);
       if (!extensionPattern.test(contentTypesXml)) {

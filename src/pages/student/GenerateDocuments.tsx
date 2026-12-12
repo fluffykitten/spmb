@@ -3,7 +3,6 @@ import { RefreshCw, AlertCircle, FileText, Info } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { getAvailableTemplatesForStudent, DocxTemplate } from '../../lib/docxTemplateManager';
 import { DocxTemplateCard } from '../../components/student/DocxTemplateCard';
-import { supabase } from '../../lib/supabase';
 
 export default function GenerateDocuments() {
   const { user } = useAuth();
@@ -33,16 +32,7 @@ export default function GenerateDocuments() {
       } else {
         setTemplates(result.templates);
         setApplicantStatus(result.applicantStatus);
-      }
-
-      const { data: applicant } = await supabase
-        .from('applicants')
-        .select('id')
-        .eq('user_id', user.id)
-        .maybeSingle();
-
-      if (applicant) {
-        setApplicantId(applicant.id);
+        setApplicantId(result.applicantId);
       }
     } catch (err) {
       console.error('Error fetching templates:', err);
@@ -199,7 +189,7 @@ export default function GenerateDocuments() {
                 <li>Setiap template memiliki limit generate (biasanya 3x)</li>
                 <li>Dokumen akan otomatis terisi dengan data profil Anda</li>
                 <li>Pastikan data Anda sudah lengkap sebelum generate</li>
-                <li>File akan diunduh dalam format .pdf</li>
+                <li>File akan diunduh dalam format .docx</li>
                 <li>Hubungi admin jika ada pertanyaan atau masalah</li>
               </ul>
             </div>

@@ -2,24 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAcademicYear } from '../../contexts/AcademicYearContext';
 import { Users, PlayCircle, FileText, Filter, RefreshCw, Calendar, User } from 'lucide-react';
-
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-
-function getToken() {
-    return localStorage.getItem('auth_token');
-}
-
-async function apiFetch(path: string) {
-    const token = getToken();
-    const resp = await fetch(`${API_BASE}${path}`, {
-        headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json'
-        }
-    });
-    if (!resp.ok) throw new Error(`API Error: ${resp.status}`);
-    return resp.json();
-}
+import { supabase } from '../../lib/supabase';
 
 interface Interview {
     id: string;
@@ -52,9 +35,24 @@ export default function InterviewListPage() {
     const loadInterviews = async () => {
         try {
             setLoading(true);
-            const query = selectedYearId ? `?academic_year_id=${selectedYearId}` : '';
-            const result = await apiFetch(`/api/wawancara/interviews${query}`);
-            setInterviews(result.data || []);
+            let query = supabase
+                .from('wawancara_interviews')
+                .select('*, interviewer:profiles(full_name, email)')
+                .order('updated_at', { ascending: false });
+
+            if (selectedYearId) {
+                query = query.eq('academic_year_id', selectedYearId);
+            }
+
+            const { data, error } = await query;
+            if (error) throw error;
+
+            const mapped = (data || []).map((row: any) => ({
+                ...row,
+                interviewer_name: row.interviewer?.full_name || '',
+                interviewer_email: row.interviewer?.email || '',
+            }));
+            setInterviews(mapped);
         } catch (err) {
             console.error('Error loading interviews:', err);
         } finally {
@@ -224,7 +222,7 @@ export default function InterviewListPage() {
                                                     </button>
                                                 ) : (
                                                     <button
-                                                        onClick={() => navigate(`/admin/interview-report/${interview.id}`)}
+                                                        onClick={() => navigate(`/admin/interview-session/${interview.id}/report`)}
                                                         className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition-colors"
                                                     >
                                                         <FileText className="h-3.5 w-3.5" />
