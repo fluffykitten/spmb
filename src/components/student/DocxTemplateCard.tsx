@@ -163,7 +163,7 @@ export const DocxTemplateCard: React.FC<DocxTemplateCardProps> = ({
             </div>
 
             {generationStatus && (
-              <div className="flex items-center justify-between pt-4 border-t border-gray-100">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-gray-100">
                 <div className="text-sm">
                   {generationStatus.canGenerate ? (
                     <span className="text-green-700 flex items-center gap-1">
@@ -181,7 +181,7 @@ export const DocxTemplateCard: React.FC<DocxTemplateCardProps> = ({
                 <button
                   onClick={() => setShowConfirm(true)}
                   disabled={!generationStatus.canGenerate || generating}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 text-sm font-medium"
+                  className="w-full sm:w-auto px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm font-medium"
                 >
                   {generating ? (
                     <>

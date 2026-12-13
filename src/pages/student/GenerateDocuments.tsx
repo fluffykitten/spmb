@@ -107,11 +107,11 @@ export default function GenerateDocuments() {
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
-          <div className="flex items-center justify-between">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 sm:p-6 mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-bold text-gray-900 mb-2">Generate Dokumen</h1>
-              <p className="text-gray-600">
+              <h1 className="text-xl sm:text-2xl font-bold text-gray-900 mb-1 sm:mb-2">Generate Dokumen</h1>
+              <p className="text-sm sm:text-base text-gray-600">
                 Generate dan unduh dokumen Anda secara mandiri
               </p>
             </div>

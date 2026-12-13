@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
-import { Clock, Flag, ChevronLeft, ChevronRight, AlertCircle, CheckCircle, Send, X, Maximize } from 'lucide-react';
+import { Clock, Flag, ChevronLeft, ChevronRight, AlertCircle, CheckCircle, Send, X, Maximize, LayoutGrid } from 'lucide-react';
 import { sendExamSubmittedNotification } from '../../lib/examNotifications';
 import { RichContentRenderer, RichContentStyles } from '../shared/RichContentRenderer';
 import { RichTextEditor } from '../shared/RichTextEditor';
@@ -62,6 +62,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
   const [, setIsFullscreen] = useState(false);
   const [showInstructions, setShowInstructions] = useState(true);
   const [proctoringWarnings, setProctoringWarnings] = useState(0);
+  const [showMobileNav, setShowMobileNav] = useState(false);
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const autoSaveRef = useRef<NodeJS.Timeout | null>(null);
@@ -158,7 +159,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
       if (processedQuestions.length > 0) {
         const questionIds = processedQuestions.map(q => q.id);
         const { data: optionsData, error: optionsError } = await supabase
-          .from('exam_question_options')
+          .from('exam_question_options_student')
           .select('id, question_id, option_text, option_image, order_index')
           .in('question_id', questionIds)
           .order('order_index', { ascending: true });
@@ -650,18 +651,18 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
   if (showInstructions) {
     return (
       <div className="fixed inset-0 bg-slate-900 flex items-center justify-center z-50 p-4 overflow-y-auto">
-        <div className="bg-white rounded-xl max-w-3xl w-full my-8">
-          <div className="p-6 border-b border-slate-200">
-            <h2 className="text-2xl font-bold text-slate-800">{exam.title}</h2>
+        <div className="bg-white rounded-xl max-w-3xl w-full my-auto">
+          <div className="p-4 sm:p-6 border-b border-slate-200">
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-800">{exam.title}</h2>
           </div>
 
-          <div className="p-6 space-y-6">
+          <div className="p-4 sm:p-6 space-y-5">
             <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
               <h3 className="font-semibold text-blue-900 mb-2">Petunjuk Ujian</h3>
               <div className="text-sm text-blue-800 whitespace-pre-wrap">{exam.instructions}</div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
               <div className="bg-slate-50 rounded-lg p-4">
                 <div className="flex items-center gap-2 mb-1">
                   <Clock className="h-5 w-5 text-slate-600" />
@@ -736,38 +737,123 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
   }).length;
   const flaggedCount = Object.values(answers).filter(a => a.is_flagged).length;
 
+  const renderNavigatorContent = (onSelectQuestion?: () => void) => (
+    <div className="space-y-6">
+      <div>
+        <h3 className="font-semibold text-slate-800 mb-3">Status Pengerjaan</h3>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="bg-emerald-50 rounded-lg p-3">
+            <p className="text-xs text-emerald-700 mb-1">Terjawab</p>
+            <p className="text-2xl font-bold text-emerald-700">{answeredCount}</p>
+          </div>
+          <div className="bg-amber-50 rounded-lg p-3">
+            <p className="text-xs text-amber-700 mb-1">Ditandai</p>
+            <p className="text-2xl font-bold text-amber-700">{flaggedCount}</p>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <h3 className="font-semibold text-slate-800 mb-3">Navigasi Soal</h3>
+        <div className="grid grid-cols-5 gap-2">
+          {questions.map((q, index) => {
+            const answer = answers[q.id];
+            const isAnswered = q.question_type === 'essay'
+              ? answer?.essay_answer?.trim()
+              : answer?.selected_option_id;
+            const isFlagged = answer?.is_flagged;
+
+            return (
+              <button
+                key={q.id}
+                type="button"
+                onClick={() => {
+                  setCurrentQuestionIndex(index);
+                  onSelectQuestion?.();
+                }}
+                className={`aspect-square rounded-lg font-semibold text-sm transition-all relative ${
+                  currentQuestionIndex === index
+                    ? 'bg-blue-600 text-white ring-2 ring-blue-300'
+                    : isAnswered
+                    ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {index + 1}
+                {isFlagged && (
+                  <Flag
+                    className="absolute -top-1 -right-1 h-3 w-3 text-amber-600"
+                    fill="currentColor"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="pt-4 border-t border-slate-200">
+        <button
+          type="button"
+          onClick={() => {
+            onSelectQuestion?.();
+            handleSubmitExam(false);
+          }}
+          disabled={submitting}
+          className="w-full px-4 py-3 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 font-semibold"
+        >
+          <Send className="h-5 w-5" />
+          {submitting ? 'Mengirim...' : 'Submit Ujian'}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="fixed inset-0 bg-slate-100 z-50 flex flex-col">
       <RichContentStyles />
-      <div className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-6">
-          <div>
-            <h2 className="font-bold text-slate-800">{exam.title}</h2>
-            <p className="text-sm text-slate-600">
+      <div className="bg-white border-b border-slate-200 px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-bold text-slate-800 truncate max-w-[160px] sm:max-w-md">
+              {exam.title}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600">
               Soal {currentQuestionIndex + 1} dari {questions.length}
             </p>
           </div>
           {exam.enable_proctoring && proctoringWarnings > 0 && (
-            <div className="flex items-center gap-2 px-3 py-1 bg-amber-100 text-amber-700 rounded-full text-sm">
+            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-amber-100 text-amber-700 rounded-full text-xs sm:text-sm whitespace-nowrap">
               <AlertCircle className="h-4 w-4" />
               <span>{proctoringWarnings} peringatan</span>
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-6">
-          <div className={`flex items-center gap-2 font-mono text-lg font-bold ${getTimeColor()}`}>
-            <Clock className="h-5 w-5" />
+        <div className="flex items-center gap-1.5 sm:gap-4 flex-shrink-0">
+          <div className={`flex items-center gap-1.5 font-mono text-sm sm:text-lg font-bold ${getTimeColor()}`}>
+            <Clock className="h-4 w-4 sm:h-5 sm:w-5" />
             {formatTime(timeRemaining)}
           </div>
           <button
+            type="button"
+            onClick={() => setShowMobileNav(true)}
+            className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-lg text-xs font-medium"
+            title="Navigasi Soal"
+          >
+            <LayoutGrid className="h-4 w-4" />
+            <span>{answeredCount}/{questions.length}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => requestFullscreen()}
-            className="p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+            className="hidden sm:inline-flex p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
             title="Fullscreen"
           >
             <Maximize className="h-5 w-5" />
           </button>
           <button
+            type="button"
             onClick={handleCancelExam}
             className="p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
             title="Keluar"
@@ -778,31 +864,32 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
       </div>
 
       <div className="flex flex-1 overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-6">
           <div className="max-w-4xl mx-auto">
-            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-8">
-              <div className="flex items-start justify-between mb-6">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-4">
-                    <span className="px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-sm font-medium">
+            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-8">
+              <div className="flex items-start justify-between gap-2 mb-4 sm:mb-6">
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 mb-4">
+                    <span className="px-2.5 py-1 bg-blue-100 text-blue-700 rounded-full text-xs sm:text-sm font-medium">
                       Soal #{currentQuestionIndex + 1}
                     </span>
-                    <span className="px-3 py-1 bg-emerald-100 text-emerald-700 rounded-full text-sm font-medium">
+                    <span className="px-2.5 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs sm:text-sm font-medium">
                       {currentQuestion.points} poin
                     </span>
-                    <span className="px-3 py-1 bg-slate-100 text-slate-700 rounded-full text-sm font-medium">
+                    <span className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-full text-xs sm:text-sm font-medium">
                       {currentQuestion.question_type === 'multiple_choice' && 'Pilihan Ganda'}
                       {currentQuestion.question_type === 'true_false' && 'Benar/Salah'}
                       {currentQuestion.question_type === 'essay' && 'Essay'}
                     </span>
                   </div>
-                  <div className="text-lg text-slate-800 leading-relaxed">
+                  <div className="text-base sm:text-lg text-slate-800 leading-relaxed break-words">
                     <RichContentRenderer content={currentQuestion.question_text} />
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => handleToggleFlag(currentQuestion.id)}
-                  className={`ml-4 p-2 rounded-lg transition-colors ${
+                  className={`p-2 rounded-lg transition-colors flex-shrink-0 ${
                     currentAnswer?.is_flagged
                       ? 'bg-amber-100 text-amber-700'
                       : 'text-slate-400 hover:bg-slate-100'
@@ -830,7 +917,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
                   {options[currentQuestion.id]?.map((option, index) => (
                     <label
                       key={option.id}
-                      className={`flex items-start gap-3 p-4 border-2 rounded-lg cursor-pointer transition-all ${
+                      className={`flex items-start gap-3 p-3 sm:p-4 border-2 rounded-lg cursor-pointer transition-all ${
                         currentAnswer?.selected_option_id === option.id
                           ? 'border-blue-500 bg-blue-50'
                           : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
@@ -843,7 +930,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
                         onChange={() => handleAnswerChange(currentQuestion.id, option.id)}
                         className="mt-1 text-blue-600"
                       />
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0 break-words">
                         <span className="font-mono text-sm text-slate-600 mr-2">
                           {String.fromCharCode(65 + index)}.
                         </span>
@@ -857,102 +944,70 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
               )}
             </div>
 
-            <div className="flex items-center justify-between mt-6">
+            <div className="flex items-center justify-between gap-3 mt-4 sm:mt-6">
               <button
+                type="button"
                 onClick={() => setCurrentQuestionIndex(prev => Math.max(0, prev - 1))}
                 disabled={currentQuestionIndex === 0}
-                className="px-6 py-3 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed flex items-center gap-2"
+                className="px-3.5 sm:px-6 py-2.5 sm:py-3 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed flex items-center gap-1.5 sm:gap-2 text-sm sm:text-base"
               >
-                <ChevronLeft className="h-5 w-5" />
+                <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
                 Sebelumnya
               </button>
 
               {currentQuestionIndex === questions.length - 1 ? (
                 <button
+                  type="button"
                   onClick={() => handleSubmitExam(false)}
                   disabled={submitting}
-                  className="px-6 py-3 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center gap-2 font-semibold"
+                  className="px-4 sm:px-6 py-2.5 sm:py-3 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center gap-1.5 sm:gap-2 font-semibold text-sm sm:text-base"
                 >
-                  <Send className="h-5 w-5" />
+                  <Send className="h-4 w-4 sm:h-5 sm:w-5" />
                   {submitting ? 'Mengirim...' : 'Submit Ujian'}
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={() => setCurrentQuestionIndex(prev => Math.min(questions.length - 1, prev + 1))}
-                  className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
+                  className="px-4 sm:px-6 py-2.5 sm:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-1.5 sm:gap-2 text-sm sm:text-base"
                 >
                   Selanjutnya
-                  <ChevronRight className="h-5 w-5" />
+                  <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" />
                 </button>
               )}
             </div>
           </div>
         </div>
 
-        <div className="w-80 bg-white border-l border-slate-200 overflow-y-auto p-6">
-          <div className="space-y-6">
-            <div>
-              <h3 className="font-semibold text-slate-800 mb-3">Status Pengerjaan</h3>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-emerald-50 rounded-lg p-3">
-                  <p className="text-xs text-emerald-700 mb-1">Terjawab</p>
-                  <p className="text-2xl font-bold text-emerald-700">{answeredCount}</p>
-                </div>
-                <div className="bg-amber-50 rounded-lg p-3">
-                  <p className="text-xs text-amber-700 mb-1">Ditandai</p>
-                  <p className="text-2xl font-bold text-amber-700">{flaggedCount}</p>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <h3 className="font-semibold text-slate-800 mb-3">Navigasi Soal</h3>
-              <div className="grid grid-cols-5 gap-2">
-                {questions.map((q, index) => {
-                  const answer = answers[q.id];
-                  const isAnswered = q.question_type === 'essay'
-                    ? answer?.essay_answer?.trim()
-                    : answer?.selected_option_id;
-                  const isFlagged = answer?.is_flagged;
-
-                  return (
-                    <button
-                      key={q.id}
-                      onClick={() => setCurrentQuestionIndex(index)}
-                      className={`aspect-square rounded-lg font-semibold text-sm transition-all relative ${
-                        currentQuestionIndex === index
-                          ? 'bg-blue-600 text-white ring-2 ring-blue-300'
-                          : isAnswered
-                          ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {index + 1}
-                      {isFlagged && (
-                        <Flag
-                          className="absolute -top-1 -right-1 h-3 w-3 text-amber-600"
-                          fill="currentColor"
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-200">
-              <button
-                onClick={() => handleSubmitExam(false)}
-                disabled={submitting}
-                className="w-full px-4 py-3 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 font-semibold"
-              >
-                <Send className="h-5 w-5" />
-                {submitting ? 'Mengirim...' : 'Submit Ujian'}
-              </button>
-            </div>
-          </div>
+        <div className="hidden lg:block w-80 bg-white border-l border-slate-200 overflow-y-auto p-6">
+          {renderNavigatorContent()}
         </div>
       </div>
+
+      {showMobileNav && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex justify-end bg-black/50 backdrop-blur-sm"
+          onClick={() => setShowMobileNav(false)}
+        >
+          <div
+            className="w-80 max-w-full bg-white h-full overflow-y-auto p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-200">
+              <h3 className="font-bold text-slate-800">Daftar Soal</h3>
+              <button
+                type="button"
+                onClick={() => setShowMobileNav(false)}
+                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg"
+                aria-label="Tutup navigasi soal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {renderNavigatorContent(() => setShowMobileNav(false))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

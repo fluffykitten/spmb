@@ -11,8 +11,17 @@ function formatPhoneNumber(phone: string, countryCode: string): string {
   return cleaned;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function renderConditional(template: string, key: string, value?: string | null): string {
-  const blockRegex = new RegExp(`\\{\\{#if ${key}\\}\\}([\\s\\S]*?)\\{\\{\\/#if\\}\\}`, 'g');
+  const blockRegex = new RegExp(`\\{\\{#if ${key}\\}\\}([\\s\\S]*?)\\{\\{\\/if\\}\\}`, 'g');
   if (value) {
     return template
       .replace(blockRegex, '$1')
@@ -51,85 +60,129 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'Missing required fields' }, 400);
     }
 
-    const { data: template, error: tplErr } = await adminClient
-      .from('email_templates')
-      .select('*')
-      .eq('template_key', 'interview_assigned')
-      .eq('is_active', true)
-      .maybeSingle();
-
-    if (tplErr || !template) {
-      return jsonResponse({ error: 'Email template not found' }, 500);
-    }
-
-    const replaceVars = (str: string) =>
-      str
-        .replace(/\{\{interviewer_name\}\}/g, String(interviewer_name))
-        .replace(/\{\{student_name\}\}/g, String(student_name))
-        .replace(/\{\{registration_number\}\}/g, String(registration_number || '-'))
-        .replace(/\{\{interview_date\}\}/g, String(interview_date || '-'))
-        .replace(/\{\{interview_time\}\}/g, String(interview_time || '-'))
-        .replace(/\{\{interview_type\}\}/g, String(interview_type || '-'));
-
-    const subject = replaceVars(template.subject);
-    let htmlBody = replaceVars(template.html_body);
-    let textBody = replaceVars(template.text_body);
-
-    htmlBody = renderConditional(renderConditional(htmlBody, 'meeting_link', meeting_link), 'admin_notes', admin_notes);
-    textBody = renderConditional(renderConditional(textBody, 'meeting_link', meeting_link), 'admin_notes', admin_notes);
-
-    const { data: interviewerData } = await adminClient
-      .from('interviewers')
-      .select('phone, whatsapp_notifications, email_notifications, user_id')
-      .eq('id', interviewer_id)
-      .maybeSingle();
+    const interviewerRes = interviewer_id
+      ? await adminClient
+          .from('interviewers')
+          .select('phone, whatsapp_notifications, email_notifications, user_id')
+          .eq('id', interviewer_id)
+          .maybeSingle()
+      : { data: null };
+    const interviewerData = interviewerRes.data;
 
     let emailSuccess = false;
+    let emailError: string | null = null;
     let whatsappSuccess = false;
     let whatsappError: string | null = null;
 
     if (interviewerData?.email_notifications !== false) {
-      const resendApiKey = Deno.env.get('RESEND_API_KEY');
-      if (!resendApiKey) {
-        await adminClient.from('email_logs').insert({
-          recipient_email: interviewer_email,
-          recipient_type: 'interviewer',
-          email_type: 'interview_assigned',
-          subject,
-          status: 'failed',
-          error_message: 'RESEND_API_KEY not configured',
-          interview_request_id: interview_request_id || null,
-          sent_by: auth.user.id,
-        });
-      } else {
-        const emailResponse = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${resendApiKey}`,
-          },
-          body: JSON.stringify({
-            from: Deno.env.get('EMAIL_FROM') || 'noreply@example.com',
-            to: [interviewer_email],
-            subject,
-            html: htmlBody,
-            text: textBody,
-          }),
-        });
-        const emailResult = await emailResponse.json();
-        emailSuccess = emailResponse.ok;
+      const { data: template, error: tplErr } = await adminClient
+        .from('email_templates')
+        .select('*')
+        .eq('template_key', 'interview_assigned')
+        .eq('is_active', true)
+        .maybeSingle();
 
-        await adminClient.from('email_logs').insert({
-          recipient_email: interviewer_email,
-          recipient_type: 'interviewer',
-          email_type: 'interview_assigned',
-          subject,
-          status: emailSuccess ? 'sent' : 'failed',
-          error_message: emailSuccess ? null : JSON.stringify(emailResult),
-          interview_request_id: interview_request_id || null,
-          sent_by: auth.user.id,
-          sent_at: emailSuccess ? new Date().toISOString() : null,
-        });
+      if (tplErr || !template) {
+        emailError = 'Email template interview_assigned tidak ditemukan atau tidak aktif';
+      } else {
+        const replaceVars = (str: string, htmlSafe: boolean) => {
+          const fmt = (v: unknown, fallback = '-') => {
+            const raw = String(v ?? fallback);
+            return htmlSafe ? escapeHtml(raw) : raw;
+          };
+          return str
+            .replace(/\{\{interviewer_name\}\}/g, fmt(interviewer_name, ''))
+            .replace(/\{\{student_name\}\}/g, fmt(student_name, ''))
+            .replace(/\{\{registration_number\}\}/g, fmt(registration_number, '-'))
+            .replace(/\{\{interview_date\}\}/g, fmt(interview_date, '-'))
+            .replace(/\{\{interview_time\}\}/g, fmt(interview_time, '-'))
+            .replace(/\{\{interview_type\}\}/g, fmt(interview_type, '-'));
+        };
+
+        const subject = replaceVars(template.subject, false);
+        let htmlBody = replaceVars(template.html_body, true);
+        let textBody = replaceVars(template.text_body, false);
+
+        htmlBody = renderConditional(
+          renderConditional(htmlBody, 'meeting_link', meeting_link ? escapeHtml(String(meeting_link)) : null),
+          'admin_notes',
+          admin_notes ? escapeHtml(String(admin_notes)) : null
+        );
+        textBody = renderConditional(
+          renderConditional(textBody, 'meeting_link', meeting_link),
+          'admin_notes',
+          admin_notes
+        );
+
+        const resendApiKey = Deno.env.get('RESEND_API_KEY');
+        if (!resendApiKey) {
+          emailError = 'RESEND_API_KEY not configured';
+          await adminClient.from('email_logs').insert({
+            recipient_email: interviewer_email,
+            recipient_type: 'interviewer',
+            email_type: 'interview_assigned',
+            subject,
+            status: 'failed',
+            error_message: emailError,
+            interview_request_id: interview_request_id || null,
+            sent_by: auth.user.id,
+          });
+        } else {
+          try {
+            const fromAddress = Deno.env.get('EMAIL_FROM') || 'SPMB <onboarding@resend.dev>';
+            const emailResponse = await fetch('https://api.resend.com/emails', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${resendApiKey}`,
+              },
+              body: JSON.stringify({
+                from: fromAddress,
+                to: [interviewer_email],
+                subject,
+                html: htmlBody,
+                text: textBody,
+              }),
+            });
+
+            const rawText = await emailResponse.text();
+            let emailResult: any = null;
+            try {
+              emailResult = rawText ? JSON.parse(rawText) : {};
+            } catch {
+              emailResult = { message: rawText || `HTTP ${emailResponse.status}` };
+            }
+
+            emailSuccess = emailResponse.ok;
+            if (!emailSuccess) {
+              emailError = emailResult?.message || emailResult?.error || JSON.stringify(emailResult);
+            }
+
+            await adminClient.from('email_logs').insert({
+              recipient_email: interviewer_email,
+              recipient_type: 'interviewer',
+              email_type: 'interview_assigned',
+              subject,
+              status: emailSuccess ? 'sent' : 'failed',
+              error_message: emailSuccess ? null : emailError,
+              interview_request_id: interview_request_id || null,
+              sent_by: auth.user.id,
+              sent_at: emailSuccess ? new Date().toISOString() : null,
+            });
+          } catch (fetchErr) {
+            emailError = fetchErr instanceof Error ? fetchErr.message : 'Failed to call Resend API';
+            await adminClient.from('email_logs').insert({
+              recipient_email: interviewer_email,
+              recipient_type: 'interviewer',
+              email_type: 'interview_assigned',
+              subject,
+              status: 'failed',
+              error_message: emailError,
+              interview_request_id: interview_request_id || null,
+              sent_by: auth.user.id,
+            });
+          }
+        }
       }
     }
 
@@ -201,6 +254,7 @@ Deno.serve(async (req) => {
     return jsonResponse({
       success: true,
       email_sent: emailSuccess,
+      email_error: emailError,
       whatsapp_sent: whatsappSuccess,
       whatsapp_error: whatsappError,
     });

@@ -107,15 +107,64 @@ INSERT INTO public.app_config (key, value) VALUES
   ('fonnte_country_code', '"62"'::jsonb)
 ON CONFLICT (key) DO NOTHING;
 
--- Default email template
-INSERT INTO public.email_templates (template_key, name, subject, html_body, text_body)
-VALUES (
-  'interview_assigned',
-  'Penugasan Wawancara',
-  'Penugasan Wawancara Calon Siswa {{student_name}}',
-  '<p>Halo {{interviewer_name}},</p><p>Anda telah ditugaskan untuk melakukan interview dengan calon siswa:</p><ul><li><strong>Nama Siswa:</strong> {{student_name}}</li><li><strong>No. Registrasi:</strong> {{registration_number}}</li><li><strong>Tanggal:</strong> {{interview_date}}</li><li><strong>Waktu:</strong> {{interview_time}}</li><li><strong>Tipe:</strong> {{interview_type}}</li></ul>{{#if meeting_link}}<p><strong>Link Meeting:</strong> <a href="{{meeting_link}}">{{meeting_link}}</a></p>{{/if}}{{#if admin_notes}}<p><strong>Catatan Admin:</strong> {{admin_notes}}</p>{{/if}}<p>Terima kasih atas dedikasi Anda!</p>',
-  E'Halo {{interviewer_name}},\n\nAnda telah ditugaskan untuk melakukan interview dengan calon siswa:\n\nNama Siswa: {{student_name}}\nNo. Registrasi: {{registration_number}}\nTanggal: {{interview_date}}\nWaktu: {{interview_time}}\nTipe: {{interview_type}}\n{{#if meeting_link}}\nLink Meeting: {{meeting_link}}\n{{/if}}\n{{#if admin_notes}}\nCatatan Admin: {{admin_notes}}\n{{/if}}\n\nTerima kasih atas dedikasi Anda!'
-)
+-- Default email templates (interviewer + student notifications)
+INSERT INTO public.email_templates (template_key, name, subject, html_body, text_body) VALUES
+  (
+    'interview_assigned',
+    'Penugasan Wawancara',
+    'Penugasan Wawancara Calon Siswa {{student_name}}',
+    '<p>Halo {{interviewer_name}},</p><p>Anda telah ditugaskan untuk melakukan interview dengan calon siswa:</p><ul><li><strong>Nama Siswa:</strong> {{student_name}}</li><li><strong>No. Registrasi:</strong> {{registration_number}}</li><li><strong>Tanggal:</strong> {{interview_date}}</li><li><strong>Waktu:</strong> {{interview_time}}</li><li><strong>Tipe:</strong> {{interview_type}}</li></ul>{{#if meeting_link}}<p><strong>Link Meeting:</strong> <a href="{{meeting_link}}">{{meeting_link}}</a></p>{{/if}}{{#if admin_notes}}<p><strong>Catatan Admin:</strong> {{admin_notes}}</p>{{/if}}<p>Terima kasih atas dedikasi Anda!</p>',
+    E'Halo {{interviewer_name}},\n\nAnda telah ditugaskan untuk melakukan interview dengan calon siswa:\n\nNama Siswa: {{student_name}}\nNo. Registrasi: {{registration_number}}\nTanggal: {{interview_date}}\nWaktu: {{interview_time}}\nTipe: {{interview_type}}\n{{#if meeting_link}}\nLink Meeting: {{meeting_link}}\n{{/if}}\n{{#if admin_notes}}\nCatatan Admin: {{admin_notes}}\n{{/if}}\n\nTerima kasih atas dedikasi Anda!'
+  ),
+  (
+    'registration_success',
+    'Selamat Datang - Akun Terdaftar',
+    'Selamat Datang di Portal SPMB',
+    '<p>Halo {{nama_lengkap}},</p><p>Akun SPMB Anda telah berhasil dibuat. Silakan login ke portal untuk melengkapi formulir pendaftaran dan memantau status seleksi Anda.</p><p>Terima kasih.</p>',
+    E'Halo {{nama_lengkap}},\n\nAkun SPMB Anda telah berhasil dibuat. Silakan login ke portal untuk melengkapi formulir pendaftaran dan memantau status seleksi Anda.\n\nTerima kasih.'
+  ),
+  (
+    'application_approved',
+    'Pendaftaran Disetujui (Approved)',
+    'Selamat! Pendaftaran Anda Diterima ({{registration_number}})',
+    '<p>Halo {{nama_lengkap}},</p><p>Selamat! Pendaftaran Anda dengan nomor registrasi <strong>{{registration_number}}</strong> telah <strong>DITERIMA / DISETUJUI</strong> oleh panitia SPMB.</p>{{#if admin_comments}}<p><strong>Catatan Panitia:</strong> {{admin_comments}}</p>{{/if}}<p>Silakan login ke dashboard siswa untuk melihat langkah selanjutnya.</p>',
+    E'Halo {{nama_lengkap}},\n\nSelamat! Pendaftaran Anda dengan nomor registrasi {{registration_number}} telah DITERIMA / DISETUJUI oleh panitia SPMB.\n{{#if admin_comments}}\nCatatan Panitia: {{admin_comments}}\n{{/if}}\nSilakan login ke dashboard siswa untuk melihat langkah selanjutnya.'
+  ),
+  (
+    'application_rejected',
+    'Pendaftaran Ditolak (Rejected)',
+    'Pemberitahuan Status Pendaftaran ({{registration_number}})',
+    '<p>Halo {{nama_lengkap}},</p><p>Terima kasih telah mendaftar di SPMB. Setelah dilakukan peninjauan, pendaftaran Anda dengan nomor registrasi <strong>{{registration_number}}</strong> saat ini <strong>belum dapat diterima</strong>.</p>{{#if admin_comments}}<p><strong>Catatan Panitia:</strong> {{admin_comments}}</p>{{/if}}<p>Silakan hubungi panitia apabila membutuhkan informasi lebih lanjut.</p>',
+    E'Halo {{nama_lengkap}},\n\nTerima kasih telah mendaftar di SPMB. Setelah dilakukan peninjauan, pendaftaran Anda dengan nomor registrasi {{registration_number}} saat ini belum dapat diterima.\n{{#if admin_comments}}\nCatatan Panitia: {{admin_comments}}\n{{/if}}\nSilakan hubungi panitia apabila membutuhkan informasi lebih lanjut.'
+  ),
+  (
+    'application_needs_revision',
+    'Pendaftaran Perlu Revisi',
+    'Formulir Pendaftaran Perlu Revisi ({{registration_number}})',
+    '<p>Halo {{nama_lengkap}},</p><p>Formulir pendaftaran Anda (No. Registrasi: <strong>{{registration_number}}</strong>) dikembalikan untuk dilengkapi / direvisi.</p>{{#if admin_comments}}<p><strong>Catatan Panitia:</strong> {{admin_comments}}</p>{{/if}}<p>Silakan login ke dashboard siswa untuk memperbarui data Anda.</p>',
+    E'Halo {{nama_lengkap}},\n\nFormulir pendaftaran Anda (No. Registrasi: {{registration_number}}) dikembalikan untuk dilengkapi / direvisi.\n{{#if admin_comments}}\nCatatan Panitia: {{admin_comments}}\n{{/if}}\nSilakan login ke dashboard siswa untuk memperbarui data Anda.'
+  ),
+  (
+    'interview_scheduled',
+    'Jadwal Wawancara Siswa',
+    'Jadwal Wawancara SPMB - {{interview_date}}',
+    '<p>Halo {{nama_lengkap}},</p><p>Jadwal wawancara Anda telah ditetapkan:</p><ul><li><strong>Tanggal:</strong> {{interview_date}}</li><li><strong>Waktu:</strong> {{interview_time}}</li><li><strong>Lokasi / Link:</strong> {{meeting_link}}</li></ul><p>Mohon hadir tepat waktu. Terima kasih.</p>',
+    E'Halo {{nama_lengkap}},\n\nJadwal wawancara Anda telah ditetapkan:\nTanggal: {{interview_date}}\nWaktu: {{interview_time}}\nLokasi / Link: {{meeting_link}}\n\nMohon hadir tepat waktu. Terima kasih.'
+  ),
+  (
+    'exam_graded',
+    'Hasil Ujian Seleksi Tersedia',
+    'Hasil Ujian {{exam_title}} Sudah Tersedia',
+    '<p>Halo {{nama_lengkap}},</p><p>Hasil ujian <strong>{{exam_title}}</strong> Anda telah selesai dinilai:</p><ul><li><strong>Skor:</strong> {{total_points}} / {{max_points}} ({{percentage}}%)</li><li><strong>Status:</strong> {{status_kelulusan}}</li></ul><p>Silakan login ke dashboard siswa untuk melihat rincian hasil ujian Anda.</p>',
+    E'Halo {{nama_lengkap}},\n\nHasil ujian {{exam_title}} Anda telah selesai dinilai:\nSkor: {{total_points}} / {{max_points}} ({{percentage}}%)\nStatus: {{status_kelulusan}}\n\nSilakan login ke dashboard siswa untuk melihat rincian hasil ujian Anda.'
+  ),
+  (
+    'payment_update',
+    'Update Status Pembayaran',
+    'Update Status Pembayaran SPMB',
+    '<p>Halo {{nama_lengkap}},</p><p>Status pembayaran Anda senilai <strong>{{amount}}</strong> telah diperbarui menjadi: <strong>{{status}}</strong>.</p><p>Silakan login ke dashboard siswa untuk melihat riwayat pembayaran Anda.</p>',
+    E'Halo {{nama_lengkap}},\n\nStatus pembayaran Anda senilai {{amount}} telah diperbarui menjadi: {{status}}.\n\nSilakan login ke dashboard siswa untuk melihat riwayat pembayaran Anda.'
+  )
 ON CONFLICT (template_key) DO NOTHING;
 
 -- Default WhatsApp templates (single + group)

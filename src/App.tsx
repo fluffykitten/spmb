@@ -34,6 +34,7 @@ import { ApplicationForm } from './pages/student/ApplicationForm';
 import GenerateDocuments from './pages/student/GenerateDocuments';
 import { InterviewBooking } from './pages/student/InterviewBooking';
 import { ExamPortal } from './pages/student/ExamPortal';
+import { StudentProfile } from './pages/student/StudentProfile';
 import { AcademicYearProvider } from './contexts/AcademicYearContext';
 
 function App() {
@@ -94,7 +95,7 @@ function App() {
                 <Route path="interview" element={<InterviewBooking />} />
                 <Route path="exams" element={<ExamPortal />} />
                 <Route path="generate" element={<GenerateDocuments />} />
-                <Route path="profile" element={<div className="text-slate-600">Coming soon: Profile</div>} />
+                <Route path="profile" element={<StudentProfile />} />
                 <Route path="*" element={<Navigate to="/student/dashboard" replace />} />
               </Route>
 

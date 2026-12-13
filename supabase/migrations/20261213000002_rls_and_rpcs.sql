@@ -182,10 +182,27 @@ CREATE POLICY "applicants_own_insert" ON public.applicants
   WITH CHECK ((SELECT auth.uid()) = user_id OR private.is_admin());
 
 DROP POLICY IF EXISTS "applicants_own_update" ON public.applicants;
-CREATE POLICY "applicants_own_update" ON public.applicants
+DROP POLICY IF EXISTS "applicants_student_update" ON public.applicants;
+CREATE POLICY "applicants_student_update" ON public.applicants
   FOR UPDATE TO authenticated
-  USING ((SELECT auth.uid()) = user_id OR private.is_admin())
-  WITH CHECK ((SELECT auth.uid()) = user_id OR private.is_admin());
+  USING ((SELECT auth.uid()) = user_id AND status = 'draft')
+  WITH CHECK (
+    (SELECT auth.uid()) = user_id
+    AND status IN ('draft', 'submitted')
+    AND interview_status IS NOT DISTINCT FROM (SELECT a.interview_status FROM public.applicants a WHERE a.id = id)
+    AND interview_score IS NOT DISTINCT FROM (SELECT a.interview_score FROM public.applicants a WHERE a.id = id)
+    AND exam_status IS NOT DISTINCT FROM (SELECT a.exam_status FROM public.applicants a WHERE a.id = id)
+    AND exam_score IS NOT DISTINCT FROM (SELECT a.exam_score FROM public.applicants a WHERE a.id = id)
+    AND final_score IS NOT DISTINCT FROM (SELECT a.final_score FROM public.applicants a WHERE a.id = id)
+    AND admin_comments IS NOT DISTINCT FROM (SELECT a.admin_comments FROM public.applicants a WHERE a.id = id)
+    AND registration_number IS NOT DISTINCT FROM (SELECT a.registration_number FROM public.applicants a WHERE a.id = id)
+  );
+
+DROP POLICY IF EXISTS "applicants_admin_update" ON public.applicants;
+CREATE POLICY "applicants_admin_update" ON public.applicants
+  FOR UPDATE TO authenticated
+  USING (private.is_admin())
+  WITH CHECK (private.is_admin());
 
 DROP POLICY IF EXISTS "applicants_admin_delete" ON public.applicants;
 CREATE POLICY "applicants_admin_delete" ON public.applicants
@@ -287,22 +304,22 @@ CREATE POLICY "generated_letters_admin_all" ON public.generated_letters
   WITH CHECK (private.is_admin());
 
 DROP POLICY IF EXISTS "document_generations_own_rw" ON public.document_generations;
-CREATE POLICY "document_generations_own_rw" ON public.document_generations
-  FOR ALL TO authenticated
+DROP POLICY IF EXISTS "document_generations_own_select" ON public.document_generations;
+CREATE POLICY "document_generations_own_select" ON public.document_generations
+  FOR SELECT TO authenticated
   USING (
     EXISTS (
       SELECT 1 FROM public.applicants a
       WHERE a.id = applicant_id AND a.user_id = (SELECT auth.uid())
     )
     OR private.is_admin()
-  )
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.applicants a
-      WHERE a.id = applicant_id AND a.user_id = (SELECT auth.uid())
-    )
-    OR private.is_admin()
   );
+
+DROP POLICY IF EXISTS "document_generations_admin_all" ON public.document_generations;
+CREATE POLICY "document_generations_admin_all" ON public.document_generations
+  FOR ALL TO authenticated
+  USING (private.is_admin())
+  WITH CHECK (private.is_admin());
 
 DROP POLICY IF EXISTS "applicant_documents_auth_read" ON public.applicant_documents;
 CREATE POLICY "applicant_documents_auth_read" ON public.applicant_documents
@@ -337,22 +354,51 @@ CREATE POLICY "document_downloads_own_rw" ON public.document_downloads
 -- INTERVIEWS & WAWANCARA
 -- ============================================================
 DROP POLICY IF EXISTS "interview_requests_own_rw" ON public.interview_requests;
-CREATE POLICY "interview_requests_own_rw" ON public.interview_requests
-  FOR ALL TO authenticated
+DROP POLICY IF EXISTS "interview_requests_own_select" ON public.interview_requests;
+CREATE POLICY "interview_requests_own_select" ON public.interview_requests
+  FOR SELECT TO authenticated
   USING (
     EXISTS (
       SELECT 1 FROM public.applicants a
       WHERE a.id = applicant_id AND a.user_id = (SELECT auth.uid())
     )
     OR private.is_admin()
+  );
+
+DROP POLICY IF EXISTS "interview_requests_own_insert" ON public.interview_requests;
+CREATE POLICY "interview_requests_own_insert" ON public.interview_requests
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.applicants a
+      WHERE a.id = applicant_id AND a.user_id = (SELECT auth.uid())
+    )
+    AND status = 'pending_review'
+  );
+
+DROP POLICY IF EXISTS "interview_requests_own_update" ON public.interview_requests;
+CREATE POLICY "interview_requests_own_update" ON public.interview_requests
+  FOR UPDATE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.applicants a
+      WHERE a.id = applicant_id AND a.user_id = (SELECT auth.uid())
+    )
+    AND status IN ('pending_review', 'revision_requested')
   )
   WITH CHECK (
     EXISTS (
       SELECT 1 FROM public.applicants a
       WHERE a.id = applicant_id AND a.user_id = (SELECT auth.uid())
     )
-    OR private.is_admin()
+    AND status IN ('pending_review', 'cancelled')
   );
+
+DROP POLICY IF EXISTS "interview_requests_admin_all" ON public.interview_requests;
+CREATE POLICY "interview_requests_admin_all" ON public.interview_requests
+  FOR ALL TO authenticated
+  USING (private.is_admin())
+  WITH CHECK (private.is_admin());
 
 DROP POLICY IF EXISTS "interview_bookings_own_rw" ON public.interview_bookings;
 CREATE POLICY "interview_bookings_own_rw" ON public.interview_bookings
@@ -480,16 +526,6 @@ CREATE POLICY "exam_questions_admin_all" ON public.exam_questions
   WITH CHECK (private.is_admin());
 
 DROP POLICY IF EXISTS "exam_question_options_auth_read" ON public.exam_question_options;
-CREATE POLICY "exam_question_options_auth_read" ON public.exam_question_options
-  FOR SELECT TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.exam_questions eq
-      JOIN public.exams e ON e.id = eq.exam_id
-      WHERE eq.id = question_id AND e.status = 'published'
-    )
-    OR private.is_admin()
-  );
 
 DROP POLICY IF EXISTS "exam_question_options_admin_all" ON public.exam_question_options;
 CREATE POLICY "exam_question_options_admin_all" ON public.exam_question_options
@@ -497,17 +533,28 @@ CREATE POLICY "exam_question_options_admin_all" ON public.exam_question_options
   USING (private.is_admin())
   WITH CHECK (private.is_admin());
 
+-- Student-safe view omitting is_correct answer key for published exams
+CREATE OR REPLACE VIEW public.exam_question_options_student AS
+SELECT
+  o.id,
+  o.question_id,
+  o.option_text,
+  o.option_image,
+  o.order_index,
+  o.created_at
+FROM public.exam_question_options o
+JOIN public.exam_questions eq ON eq.id = o.question_id
+JOIN public.exams e ON e.id = eq.exam_id
+WHERE e.status = 'published';
+
+REVOKE ALL ON public.exam_question_options_student FROM PUBLIC, anon;
+GRANT SELECT ON public.exam_question_options_student TO authenticated;
+
 DROP POLICY IF EXISTS "exam_attempts_own_rw" ON public.exam_attempts;
-CREATE POLICY "exam_attempts_own_rw" ON public.exam_attempts
-  FOR ALL TO authenticated
+DROP POLICY IF EXISTS "exam_attempts_own_select" ON public.exam_attempts;
+CREATE POLICY "exam_attempts_own_select" ON public.exam_attempts
+  FOR SELECT TO authenticated
   USING (
-    EXISTS (
-      SELECT 1 FROM public.applicants a
-      WHERE a.id = applicant_id AND a.user_id = (SELECT auth.uid())
-    )
-    OR private.is_admin()
-  )
-  WITH CHECK (
     EXISTS (
       SELECT 1 FROM public.applicants a
       WHERE a.id = applicant_id AND a.user_id = (SELECT auth.uid())
@@ -515,9 +562,42 @@ CREATE POLICY "exam_attempts_own_rw" ON public.exam_attempts
     OR private.is_admin()
   );
 
-DROP POLICY IF EXISTS "exam_answers_own_rw" ON public.exam_answers;
-CREATE POLICY "exam_answers_own_rw" ON public.exam_answers
+DROP POLICY IF EXISTS "exam_attempts_own_insert" ON public.exam_attempts;
+CREATE POLICY "exam_attempts_own_insert" ON public.exam_attempts
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.applicants a
+      WHERE a.id = applicant_id AND a.user_id = (SELECT auth.uid())
+    )
+  );
+
+DROP POLICY IF EXISTS "exam_attempts_own_update" ON public.exam_attempts;
+CREATE POLICY "exam_attempts_own_update" ON public.exam_attempts
+  FOR UPDATE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.applicants a
+      WHERE a.id = applicant_id AND a.user_id = (SELECT auth.uid())
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.applicants a
+      WHERE a.id = applicant_id AND a.user_id = (SELECT auth.uid())
+    )
+  );
+
+DROP POLICY IF EXISTS "exam_attempts_admin_all" ON public.exam_attempts;
+CREATE POLICY "exam_attempts_admin_all" ON public.exam_attempts
   FOR ALL TO authenticated
+  USING (private.is_admin())
+  WITH CHECK (private.is_admin());
+
+DROP POLICY IF EXISTS "exam_answers_own_rw" ON public.exam_answers;
+DROP POLICY IF EXISTS "exam_answers_own_select" ON public.exam_answers;
+CREATE POLICY "exam_answers_own_select" ON public.exam_answers
+  FOR SELECT TO authenticated
   USING (
     EXISTS (
       SELECT 1 FROM public.exam_attempts ea
@@ -525,15 +605,46 @@ CREATE POLICY "exam_answers_own_rw" ON public.exam_answers
       WHERE ea.id = attempt_id AND a.user_id = (SELECT auth.uid())
     )
     OR private.is_admin()
+  );
+
+DROP POLICY IF EXISTS "exam_answers_own_insert" ON public.exam_answers;
+CREATE POLICY "exam_answers_own_insert" ON public.exam_answers
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.exam_attempts ea
+      JOIN public.applicants a ON a.id = ea.applicant_id
+      WHERE ea.id = attempt_id AND a.user_id = (SELECT auth.uid()) AND ea.status = 'in_progress'
+    )
+    AND is_correct IS NULL
+    AND points_earned IS NULL
+  );
+
+DROP POLICY IF EXISTS "exam_answers_own_update" ON public.exam_answers;
+CREATE POLICY "exam_answers_own_update" ON public.exam_answers
+  FOR UPDATE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.exam_attempts ea
+      JOIN public.applicants a ON a.id = ea.applicant_id
+      WHERE ea.id = attempt_id AND a.user_id = (SELECT auth.uid()) AND ea.status = 'in_progress'
+    )
   )
   WITH CHECK (
     EXISTS (
       SELECT 1 FROM public.exam_attempts ea
       JOIN public.applicants a ON a.id = ea.applicant_id
-      WHERE ea.id = attempt_id AND a.user_id = (SELECT auth.uid())
+      WHERE ea.id = attempt_id AND a.user_id = (SELECT auth.uid()) AND ea.status = 'in_progress'
     )
-    OR private.is_admin()
+    AND is_correct IS NULL
+    AND points_earned IS NULL
   );
+
+DROP POLICY IF EXISTS "exam_answers_admin_all" ON public.exam_answers;
+CREATE POLICY "exam_answers_admin_all" ON public.exam_answers
+  FOR ALL TO authenticated
+  USING (private.is_admin())
+  WITH CHECK (private.is_admin());
 
 DROP POLICY IF EXISTS "exam_results_own_read" ON public.exam_results;
 CREATE POLICY "exam_results_own_read" ON public.exam_results
@@ -554,8 +665,9 @@ CREATE POLICY "exam_results_admin_all" ON public.exam_results
   WITH CHECK (private.is_admin());
 
 DROP POLICY IF EXISTS "exam_proctoring_logs_own_rw" ON public.exam_proctoring_logs;
-CREATE POLICY "exam_proctoring_logs_own_rw" ON public.exam_proctoring_logs
-  FOR ALL TO authenticated
+DROP POLICY IF EXISTS "exam_proctoring_logs_own_select" ON public.exam_proctoring_logs;
+CREATE POLICY "exam_proctoring_logs_own_select" ON public.exam_proctoring_logs
+  FOR SELECT TO authenticated
   USING (
     EXISTS (
       SELECT 1 FROM public.exam_attempts ea
@@ -563,15 +675,24 @@ CREATE POLICY "exam_proctoring_logs_own_rw" ON public.exam_proctoring_logs
       WHERE ea.id = attempt_id AND a.user_id = (SELECT auth.uid())
     )
     OR private.is_admin()
-  )
+  );
+
+DROP POLICY IF EXISTS "exam_proctoring_logs_own_insert" ON public.exam_proctoring_logs;
+CREATE POLICY "exam_proctoring_logs_own_insert" ON public.exam_proctoring_logs
+  FOR INSERT TO authenticated
   WITH CHECK (
     EXISTS (
       SELECT 1 FROM public.exam_attempts ea
       JOIN public.applicants a ON a.id = ea.applicant_id
       WHERE ea.id = attempt_id AND a.user_id = (SELECT auth.uid())
     )
-    OR private.is_admin()
   );
+
+DROP POLICY IF EXISTS "exam_proctoring_logs_admin_all" ON public.exam_proctoring_logs;
+CREATE POLICY "exam_proctoring_logs_admin_all" ON public.exam_proctoring_logs
+  FOR ALL TO authenticated
+  USING (private.is_admin())
+  WITH CHECK (private.is_admin());
 
 DROP POLICY IF EXISTS "exam_tokens_admin_all" ON public.exam_tokens;
 CREATE POLICY "exam_tokens_admin_all" ON public.exam_tokens

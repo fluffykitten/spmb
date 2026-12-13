@@ -281,8 +281,14 @@ export const InterviewManagement: React.FC = () => {
         throw fnError;
       }
 
-      if (result?.success) {
+      if (result?.email_sent) {
         alert('Email berhasil dikirim ke interviewer!');
+        await loadEmailLogs(request.id);
+      } else if (result?.email_sent === false) {
+        alert(`Gagal mengirim email: ${result?.email_error || 'Periksa konfigurasi Resend'}`);
+        await loadEmailLogs(request.id);
+      } else if (result?.success) {
+        alert('Notifikasi berhasil diproses!');
         await loadEmailLogs(request.id);
       } else {
         alert(`Gagal mengirim email: ${result?.error || 'Unknown error'}`);

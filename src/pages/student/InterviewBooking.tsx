@@ -398,7 +398,7 @@ export const InterviewBooking: React.FC = () => {
               <label className="block text-sm font-medium text-slate-700 mb-2">
                 Format Interview <span className="text-red-500">*</span>
               </label>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <label className={`flex items-center gap-3 p-4 border-2 rounded-lg cursor-pointer transition-all ${formData.proposed_type === 'offline'
                     ? 'border-blue-500 bg-blue-50'
                     : 'border-slate-200 hover:border-slate-300'

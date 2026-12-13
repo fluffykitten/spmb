@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { sendWhatsAppNotification } from '../../lib/whatsappNotification';
+import { sendEmailNotification } from '../../lib/emailNotification';
 import { MonitoringStatusBadge } from './MonitoringStatusBadge';
 import type { MonitoringData } from './UserMonitoringTab';
 import {
@@ -154,7 +155,7 @@ export const StudentProgressDrawer: React.FC<StudentProgressDrawerProps> = ({
       if (updateError) throw updateError;
 
       const statusChanged = formStatus !== (student.form_status || 'draft');
-      if (sendWhatsApp && student.phone_number && statusChanged) {
+      if (sendWhatsApp && statusChanged && (student.phone_number || student.email)) {
         const templateMap: Record<string, string> = {
           approved: 'application_approved',
           rejected: 'application_rejected',
@@ -162,18 +163,31 @@ export const StudentProgressDrawer: React.FC<StudentProgressDrawerProps> = ({
         };
         const templateKey = templateMap[formStatus];
         if (templateKey) {
-          sendWhatsAppNotification({
-            phone: student.phone_number,
-            templateKey,
-            applicantId: student.applicant_id,
-            variables: {
-              nama_lengkap: student.full_name || 'Calon Siswa',
-              registration_number: student.registration_number || '-',
-              admin_comments: adminComments.trim() || 'Silakan cek portal SPMB Anda.'
-            }
-          }).catch((waErr) => {
-            console.warn('[StudentProgressDrawer] WhatsApp send failed:', waErr);
-          });
+          const notifVars = {
+            nama_lengkap: student.full_name || 'Calon Siswa',
+            registration_number: student.registration_number || '-',
+            admin_comments: adminComments.trim() || 'Silakan cek portal SPMB Anda.'
+          };
+          if (student.phone_number) {
+            sendWhatsAppNotification({
+              phone: student.phone_number,
+              templateKey,
+              applicantId: student.applicant_id,
+              variables: notifVars
+            }).catch((waErr) => {
+              console.warn('[StudentProgressDrawer] WhatsApp send failed:', waErr);
+            });
+          }
+          if (student.email) {
+            sendEmailNotification({
+              to: student.email,
+              templateKey,
+              variables: notifVars,
+              recipientType: 'student'
+            }).catch((emailErr) => {
+              console.warn('[StudentProgressDrawer] Email send failed:', emailErr);
+            });
+          }
         }
       }
 
@@ -487,14 +501,14 @@ export const StudentProgressDrawer: React.FC<StudentProgressDrawerProps> = ({
             <input
               type="checkbox"
               checked={sendWhatsApp}
-              disabled={!student.phone_number}
+              disabled={!student.phone_number && !student.email}
               onChange={(e) => setSendWhatsApp(e.target.checked)}
               className="h-4 w-4 text-blue-600 border-slate-300 rounded disabled:opacity-50"
             />
             <span>
-              Kirim notifikasi WhatsApp ke siswa jika status formulir berubah
-              {!student.phone_number && (
-                <span className="text-xs text-slate-400 ml-1">(Nomor HP tidak tersedia)</span>
+              Kirim notifikasi (WhatsApp & Email) ke siswa jika status formulir berubah
+              {!student.phone_number && !student.email && (
+                <span className="text-xs text-slate-400 ml-1">(Kontak tidak tersedia)</span>
               )}
             </span>
           </label>

@@ -11,6 +11,7 @@ import {
   Calendar,
   ClipboardList,
   Download,
+  X,
 } from 'lucide-react';
 
 export const StudentLayout: React.FC = () => {
@@ -43,7 +44,7 @@ export const StudentLayout: React.FC = () => {
         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
       }`}>
         <div className="h-full flex flex-col">
-          <div className="p-6 border-b border-slate-200">
+          <div className="p-6 border-b border-slate-200 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 bg-emerald-600 rounded-lg flex items-center justify-center">
                 <School className="h-6 w-6 text-white" />
@@ -53,6 +54,14 @@ export const StudentLayout: React.FC = () => {
                 <p className="text-xs text-slate-500">Portal Pendaftaran</p>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              className="lg:hidden p-2 text-slate-500 hover:bg-slate-100 rounded-lg"
+              aria-label="Tutup menu"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
 
           <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
@@ -95,15 +104,17 @@ export const StudentLayout: React.FC = () => {
 
       <div className="lg:pl-64">
         <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-          <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+          <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
             <button
+              type="button"
               onClick={() => setSidebarOpen(true)}
               className="lg:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+              aria-label="Buka menu"
             >
               <Menu className="h-6 w-6" />
             </button>
-            <div className="flex-1 lg:flex-none">
-              <h1 className="text-xl font-bold text-slate-800">Portal Siswa</h1>
+            <div className="flex-1 lg:flex-none min-w-0">
+              <h1 className="text-lg sm:text-xl font-bold text-slate-800 truncate">Portal Siswa</h1>
             </div>
           </div>
         </header>

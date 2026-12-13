@@ -424,12 +424,12 @@ export const ApplicationForm: React.FC = () => {
           onChange={handleChange}
         />
 
-        <div className="mt-8 flex gap-4 justify-end">
+        <div className="mt-8 flex flex-col-reverse sm:flex-row gap-3 sm:gap-4 sm:justify-end">
           <button
             type="button"
             onClick={handleSaveDraft}
             disabled={saving}
-            className="flex items-center gap-2 bg-slate-600 text-white px-6 py-3 rounded-lg hover:bg-slate-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full sm:w-auto flex items-center justify-center gap-2 bg-slate-600 text-white px-6 py-3 rounded-lg hover:bg-slate-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Save className="h-5 w-5" />
             {saving ? 'Menyimpan...' : 'Simpan Draft'}
@@ -437,7 +437,7 @@ export const ApplicationForm: React.FC = () => {
           <button
             type="submit"
             disabled={saving}
-            className="flex items-center gap-2 bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full sm:w-auto flex items-center justify-center gap-2 bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Send className="h-5 w-5" />
             {saving ? 'Memproses...' : 'Submit Pendaftaran'}

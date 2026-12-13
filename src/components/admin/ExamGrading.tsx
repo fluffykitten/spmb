@@ -4,6 +4,7 @@ import { FileText, User, Clock, CheckCircle, XCircle, Save, Eye, AlertCircle, Aw
 import { format } from 'date-fns';
 import { generateAdminExamReport, ExamReportData } from '../../lib/examReportGenerator';
 import { sendExamGradedNotification } from '../../lib/examNotifications';
+import { sendEmailNotification } from '../../lib/emailNotification';
 import { RichContentRenderer, RichContentStyles } from '../shared/RichContentRenderer';
 
 interface Attempt {
@@ -568,6 +569,35 @@ const GradingDetail: React.FC<GradingDetailProps> = ({ attemptId, onBack }) => {
       sendExamGradedNotification(attemptId).catch(err => {
         console.warn('[GradingDetail] WhatsApp notification failed:', err);
       });
+
+      if (attempt?.applicant?.user_id) {
+        (async () => {
+          try {
+            const [{ data: profileData }, { data: latestResult }] = await Promise.all([
+              supabase.from('profiles').select('email, full_name').eq('user_id', attempt.applicant.user_id).maybeSingle(),
+              supabase.from('exam_results').select('total_points, max_points, percentage, passed').eq('attempt_id', attemptId).maybeSingle()
+            ]);
+            const recipientEmail = profileData?.email || attempt.applicant.dynamic_data?.email;
+            if (recipientEmail && latestResult) {
+              await sendEmailNotification({
+                to: recipientEmail,
+                templateKey: 'exam_graded',
+                recipientType: 'student',
+                variables: {
+                  nama_lengkap: attempt.applicant.dynamic_data?.nama_lengkap || profileData?.full_name || 'Peserta',
+                  exam_title: attempt.exam?.title || 'Ujian Seleksi',
+                  total_points: latestResult.total_points ?? 0,
+                  max_points: latestResult.max_points ?? 0,
+                  percentage: Number(latestResult.percentage ?? 0).toFixed(1),
+                  status_kelulusan: latestResult.passed ? 'LULUS' : 'BELUM LULUS'
+                }
+              });
+            }
+          } catch (emailErr) {
+            console.warn('[GradingDetail] Email notification failed:', emailErr);
+          }
+        })();
+      }
 
       alert('Penilaian berhasil disimpan');
       await loadAttemptDetail();

@@ -132,8 +132,8 @@ export const ExamResults: React.FC<ExamResultsProps> = ({ applicantId }) => {
       const allOptions: Record<string, any[]> = {};
       if (questionIds.length > 0) {
         const { data: optionsData } = await supabase
-          .from('exam_question_options')
-          .select('*')
+          .from('exam_question_options_student')
+          .select('id, question_id, option_text, option_image, order_index')
           .in('question_id', questionIds)
           .order('order_index', { ascending: true });
 
