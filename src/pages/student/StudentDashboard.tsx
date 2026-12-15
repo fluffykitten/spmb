@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FileEdit, AlertCircle, CheckCircle, Clock, Download, MessageSquare, Calendar, Video, MapPin, Edit2, DollarSign, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { supabase } from '../../lib/supabase';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useStudentGenerations } from '../../hooks/useStudentGenerations';
@@ -9,6 +10,11 @@ import { format } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
 import { PaymentInfoCard, PaymentSummaryCard } from '../../components/shared/PaymentComponents';
 import { defaultFormSchema, FormField } from '../../lib/defaultFormSchema';
+import {
+  DocumentRequirement,
+  fetchUserSubmissionsWithRequirements,
+  StudentDocumentSubmission,
+} from '../../lib/studentDocuments';
 
 interface ApplicationData {
   id: string;
@@ -83,12 +89,16 @@ interface ExamResult {
 
 export const StudentDashboard: React.FC = () => {
   const { user } = useAuth();
+  const { isEditorial, isHeritage } = useTheme();
   const [application, setApplication] = useState<ApplicationData | null>(null);
   const [interviewRequest, setInterviewRequest] = useState<InterviewRequest | null>(null);
   const [paymentRecords, setPaymentRecords] = useState<PaymentRecord[]>([]);
   const [examResults, setExamResults] = useState<ExamResult[]>([]);
   const [batchName, setBatchName] = useState<string | null>(null);
   const [formSchema, setFormSchema] = useState<FormField[]>(defaultFormSchema);
+  const [docChecklist, setDocChecklist] = useState<
+    Array<{ requirement: DocumentRequirement; submission: StudentDocumentSubmission | null }>
+  >([]);
   const [loading, setLoading] = useState(true);
   const { totalGenerated, totalDownloaded } = useStudentGenerations();
 
@@ -100,7 +110,7 @@ export const StudentDashboard: React.FC = () => {
     if (!user) return;
 
     try {
-      const [appResult, schemaResult] = await Promise.all([
+      const [appResult, schemaResult, docsChecklistResult] = await Promise.all([
         supabase
           .from('applicants')
           .select('*, registration_batches(name)')
@@ -112,7 +122,10 @@ export const StudentDashboard: React.FC = () => {
           .eq('name', 'application_form')
           .eq('is_active', true)
           .maybeSingle(),
+        fetchUserSubmissionsWithRequirements(user.id).catch(() => []),
       ]);
+
+      setDocChecklist(docsChecklistResult);
 
       if (appResult.error) throw appResult.error;
       const appData = appResult.data;
@@ -355,12 +368,478 @@ export const StudentDashboard: React.FC = () => {
   const completeness = calculateCompleteness();
   const StatusIcon = statusInfo.icon;
 
+  if (isEditorial) {
+    const examStatus = getExamStatus();
+    const isSubmitted = Boolean(application && application.status !== 'draft');
+    const isVerifiedOrBeyond =
+      application?.status === 'review' || application?.status === 'approved';
+    const isInterviewDone =
+      interviewRequest?.status === 'approved' || interviewRequest?.status === 'completed';
+    const isAccepted = application?.status === 'approved';
+
+    const timelineSteps = [
+      { code: '01', label: 'Draft', done: Boolean(application), current: !application || application.status === 'draft' },
+      { code: '02', label: 'Terkirim', done: isSubmitted, current: application?.status === 'submitted' },
+      { code: '03', label: 'Verifikasi', done: isVerifiedOrBeyond, current: application?.status === 'review' },
+      { code: '04', label: 'Interview', done: isInterviewDone || isAccepted, current: isVerifiedOrBeyond && !isInterviewDone && !isAccepted },
+      { code: '05', label: 'Diterima', done: isAccepted, current: isAccepted },
+    ];
+
+    const getNextAction = () => {
+      if (!application || application.status === 'draft') {
+        return {
+          current: 'Pengisian Formulir Pendaftaran',
+          next: 'Lengkapi seluruh data siswa dan kirim formulir untuk diverifikasi panitia.',
+          ctaLabel: application ? 'Lanjutkan Formulir' : 'Mulai Pendaftaran',
+          ctaTo: '/student/application',
+        };
+      }
+      if (application.status === 'submitted' || application.status === 'review') {
+        return {
+          current: application.status === 'review' ? 'Berkas Sedang Ditinjau' : 'Menunggu Verifikasi Panitia',
+          next: interviewRequest
+            ? 'Pantau jadwal interview dan cek kesiapan ujian masuk.'
+            : 'Ajukan jadwal interview agar proses seleksi dapat berlanjut.',
+          ctaLabel: interviewRequest ? 'Lihat Jadwal Interview' : 'Ajukan Interview',
+          ctaTo: '/student/interview',
+        };
+      }
+      if (application.status === 'rejected') {
+        return {
+          current: 'Pendaftaran Memerlukan Perhatian / Ditolak',
+          next: 'Baca catatan panitia di bawah atau hubungi sekretariat sekolah.',
+          ctaLabel: 'Lihat Formulir',
+          ctaTo: '/student/application',
+        };
+      }
+      return {
+        current: 'Pendaftaran Diterima',
+        next: isAllStepsCompleted()
+          ? 'Seluruh tahapan selesai. Unduh dokumen resmi bila diperlukan.'
+          : 'Pastikan administrasi dan dokumen kelengkapan telah diselesaikan.',
+        ctaLabel: 'Generate Dokumen',
+        ctaTo: '/student/generate',
+      };
+    };
+
+    const actionGuide = getNextAction();
+    const formatIdr = (amount: number) => `Rp ${Number(amount || 0).toLocaleString('id-ID')}`;
+    const requiredDocs = docChecklist.filter((d) => d.requirement.is_required);
+    const uploadedRequiredDocs = requiredDocs.filter((d) => d.submission !== null).length;
+    const revisionDocs = docChecklist.filter(
+      (d) => d.submission?.status === 'revision_requested',
+    );
+
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-[#E5E5E5]">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-[#111111]">Ringkasan Pendaftaran</h1>
+            {isHeritage && (
+              <div className="h-[1.5px] w-12 mt-1.5" style={{ backgroundColor: '#B08D57' }} />
+            )}
+            <p className="text-sm text-[#666666] mt-1.5">
+              Pantau progres, kelengkapan berkas, dan jadwal seleksi Anda.
+            </p>
+          </div>
+          {application?.registration_number && (
+            <div className="text-left sm:text-right">
+              <span className="block text-[11px] uppercase tracking-wider text-[#666666]">
+                Nomor Pendaftaran
+              </span>
+              <span className="text-sm font-semibold text-[#111111] tabular-nums">
+                {application.registration_number}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Flat Bento Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+          {/* Hero Status & Linear Timeline Card */}
+          <div className="md:col-span-2 bg-white border border-[#E5E5E5] rounded-lg p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <StatusBadge status={application?.status || 'draft'} />
+                  {batchName && (
+                    <span className="px-2.5 py-0.5 rounded-full border border-[#E5E5E5] bg-[#FAFAFA] text-xs font-medium text-[#666666]">
+                      {batchName}
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-lg font-semibold text-[#111111] pt-1">{actionGuide.current}</h2>
+                <p className="text-sm text-[#666666]">{actionGuide.next}</p>
+              </div>
+
+              <Link
+                to={actionGuide.ctaTo}
+                className="inline-flex items-center justify-center px-5 py-2.5 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90 flex-shrink-0"
+                style={{
+                  backgroundColor: 'var(--theme-accent)',
+                  color: 'var(--theme-accent-fg)',
+                }}
+              >
+                {actionGuide.ctaLabel}
+              </Link>
+            </div>
+
+            {/* Linear Timeline */}
+            <div className="pt-4 border-t border-[#E5E5E5]">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {timelineSteps.map((step) => (
+                  <div
+                    key={step.code}
+                    className={`p-3 rounded-md border ${
+                      step.current
+                        ? 'bg-[#FAFAFA] border-[#111111]'
+                        : step.done
+                          ? 'bg-white border-[#E5E5E5]'
+                          : 'bg-white border-[#E5E5E5] opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[11px] font-semibold text-[#666666] tabular-nums">
+                        {step.code}
+                      </span>
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          step.done
+                            ? 'bg-emerald-600'
+                            : step.current
+                              ? 'bg-amber-500'
+                              : 'bg-neutral-300'
+                        }`}
+                      />
+                    </div>
+                    <p className="text-xs font-semibold text-[#111111]">{step.label}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {application?.admin_comments && (
+              <div className="p-4 rounded-lg bg-[#FAFAFA] border border-[#E5E5E5] space-y-1">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#111111]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                  Catatan Panitia
+                </div>
+                <p className="text-sm text-[#666666] whitespace-pre-wrap">{application.admin_comments}</p>
+              </div>
+            )}
+
+            {revisionDocs.length > 0 && (
+              <div className="p-4 rounded-lg bg-red-50/60 border border-red-200 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-red-900">
+                    <span className="h-2 w-2 rounded-full bg-red-600" />
+                    Berkas Perlu Diunggah Ulang ({revisionDocs.length})
+                  </div>
+                  <Link
+                    to="/student/documents"
+                    className="text-xs font-semibold text-red-700 hover:underline"
+                  >
+                    Perbaiki Berkas →
+                  </Link>
+                </div>
+                <ul className="text-xs text-red-800 space-y-1">
+                  {revisionDocs.map((d) => (
+                    <li key={d.requirement.id}>
+                      <strong>{d.requirement.name}</strong>
+                      {d.submission?.admin_notes ? `: ${d.submission.admin_notes}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
+          {/* Card 2: Document & Form Checklist */}
+          <div className="bg-white border border-[#E5E5E5] rounded-lg p-6 flex flex-col justify-between space-y-5">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold text-[#111111]">Kelengkapan Formulir & Berkas</h3>
+                <span className="text-sm font-semibold text-[#111111] tabular-nums">
+                  {completeness}%
+                </span>
+              </div>
+              <div className="h-[2px] w-full bg-[#E5E5E5] overflow-hidden">
+                <div
+                  className="h-full transition-all"
+                  style={{ width: `${completeness}%`, backgroundColor: 'var(--theme-accent)' }}
+                />
+              </div>
+
+              <ul className="space-y-2.5 text-sm pt-1">
+                <li className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-[#666666]">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        completeness === 100 ? 'bg-emerald-600' : 'bg-amber-500'
+                      }`}
+                    />
+                    Data Formulir Pendaftaran
+                  </span>
+                  <span className="text-xs font-medium text-[#111111] tabular-nums">
+                    {completeness === 100 ? 'Lengkap' : `${completeness}%`}
+                  </span>
+                </li>
+                <li className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-[#666666]">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        revisionDocs.length > 0
+                          ? 'bg-red-600'
+                          : requiredDocs.length > 0 && uploadedRequiredDocs >= requiredDocs.length
+                            ? 'bg-emerald-600'
+                            : 'bg-amber-500'
+                      }`}
+                    />
+                    Berkas Persyaratan Wajib
+                  </span>
+                  <span className="text-xs font-medium text-[#111111] tabular-nums">
+                    {uploadedRequiredDocs}/{requiredDocs.length} terunggah
+                  </span>
+                </li>
+                <li className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-[#666666]">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        totalGenerated > 0 ? 'bg-emerald-600' : 'bg-neutral-300'
+                      }`}
+                    />
+                    Dokumen Surat Tercetak
+                  </span>
+                  <span className="text-xs font-medium text-[#111111] tabular-nums">
+                    {totalGenerated} dibuat ({totalDownloaded} diunduh)
+                  </span>
+                </li>
+              </ul>
+            </div>
+
+            <div className="flex items-center gap-2 pt-4 border-t border-[#E5E5E5]">
+              <Link
+                to="/student/application"
+                className="flex-1 text-center px-3 py-2 rounded-lg border border-[#E5E5E5] text-xs font-semibold text-[#111111] hover:bg-[#FAFAFA]"
+              >
+                Formulir
+              </Link>
+              <Link
+                to="/student/documents"
+                className="flex-1 text-center px-3 py-2 rounded-lg border border-[#E5E5E5] text-xs font-semibold text-[#111111] hover:bg-[#FAFAFA]"
+              >
+                Upload Berkas
+              </Link>
+              <Link
+                to="/student/generate"
+                className="flex-1 text-center px-3 py-2 rounded-lg border border-[#E5E5E5] text-xs font-semibold text-[#111111] hover:bg-[#FAFAFA]"
+              >
+                Surat
+              </Link>
+            </div>
+          </div>
+
+          {/* Card 3: Interview Schedule */}
+          <div className="bg-white border border-[#E5E5E5] rounded-lg p-6 flex flex-col justify-between space-y-5">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold text-[#111111]">Jadwal Interview</h3>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111111]">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      interviewRequest?.status === 'approved' ||
+                      interviewRequest?.status === 'completed'
+                        ? 'bg-emerald-600'
+                        : interviewRequest?.status === 'rejected'
+                          ? 'bg-red-600'
+                          : interviewRequest
+                            ? 'bg-amber-500'
+                            : 'bg-neutral-300'
+                    }`}
+                  />
+                  {interviewRequest ? interviewRequest.status.replace('_', ' ') : 'Belum dijadwalkan'}
+                </span>
+              </div>
+
+              {interviewRequest ? (
+                <div className="p-3.5 rounded-md bg-[#FAFAFA] border border-[#E5E5E5] space-y-1.5 text-sm">
+                  <p className="font-medium text-[#111111] tabular-nums">
+                    {formatSafeDate(interviewRequest.proposed_date, 'EEEE, dd MMM yyyy')} ·{' '}
+                    {formatSafeTimeRange(
+                      interviewRequest.proposed_time_start,
+                      interviewRequest.proposed_time_end,
+                    )}
+                  </p>
+                  <p className="text-xs text-[#666666] capitalize">
+                    Metode: {interviewRequest.proposed_type}
+                  </p>
+                  {interviewRequest.meeting_link && (
+                    <a
+                      href={interviewRequest.meeting_link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-block text-xs font-medium underline pt-1"
+                      style={{ color: 'var(--theme-accent)' }}
+                    >
+                      Buka Tautan Meeting
+                    </a>
+                  )}
+                  {(interviewRequest.revision_requested_notes ||
+                    interviewRequest.rejection_reason ||
+                    interviewRequest.admin_notes) && (
+                    <p className="text-xs text-[#666666] pt-1">
+                      {interviewRequest.revision_requested_notes ||
+                        interviewRequest.rejection_reason ||
+                        interviewRequest.admin_notes}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-[#666666]">
+                  Belum ada pengajuan jadwal interview. Ajukan jadwal setelah formulir dikirim.
+                </p>
+              )}
+            </div>
+
+            <div className="pt-4 border-t border-[#E5E5E5]">
+              <Link
+                to="/student/interview"
+                className="block text-center px-3.5 py-2 rounded-lg border border-[#E5E5E5] text-xs font-semibold text-[#111111] hover:bg-[#FAFAFA]"
+              >
+                Kelola Jadwal Interview
+              </Link>
+            </div>
+          </div>
+
+          {/* Card 4: Exam & Payment Summary */}
+          <div className="md:col-span-2 bg-white border border-[#E5E5E5] rounded-lg p-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-semibold text-[#111111]">Ujian Masuk</h3>
+                  <Link
+                    to="/student/exams"
+                    className="text-xs font-semibold hover:underline"
+                    style={{ color: 'var(--theme-accent)' }}
+                  >
+                    Buka Portal Ujian →
+                  </Link>
+                </div>
+                <div className="p-3.5 rounded-md bg-[#FAFAFA] border border-[#E5E5E5] flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-[#111111]">
+                      {examStatus.examTitle || 'Ujian Seleksi'}
+                    </p>
+                    <p className="text-xs text-[#666666] mt-0.5 flex items-center gap-1.5">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          examStatus.status === 'passed'
+                            ? 'bg-emerald-600'
+                            : examStatus.status === 'failed'
+                              ? 'bg-red-600'
+                              : examStatus.status === 'pending_grading'
+                                ? 'bg-amber-500'
+                                : 'bg-neutral-300'
+                        }`}
+                      />
+                      {examStatus.label}
+                    </p>
+                  </div>
+                  {examStatus.percentage !== null && (
+                    <span className="text-base font-bold text-[#111111] tabular-nums">
+                      {Math.round(examStatus.percentage)}%
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <h3 className="text-base font-semibold text-[#111111]">Pembayaran & Administrasi</h3>
+                {paymentRecords.length === 0 ? (
+                  <div className="p-3.5 rounded-md bg-[#FAFAFA] border border-[#E5E5E5] text-xs text-[#666666]">
+                    Belum ada catatan tagihan administrasi.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {paymentRecords.map((rec) => {
+                      const isPaid =
+                        rec.payment_status === 'paid' || rec.payment_status === 'waived';
+                      return (
+                        <div
+                          key={rec.id}
+                          className="p-3.5 rounded-md bg-[#FAFAFA] border border-[#E5E5E5] flex items-center justify-between gap-3"
+                        >
+                          <div>
+                            <p className="text-sm font-medium text-[#111111]">
+                              {rec.payment_type === 'entrance_fee'
+                                ? 'Biaya Pendaftaran'
+                                : 'Biaya Administrasi'}
+                            </p>
+                            <p className="text-xs text-[#666666] flex items-center gap-1.5 mt-0.5">
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  isPaid ? 'bg-emerald-600' : 'bg-amber-500'
+                                }`}
+                              />
+                              {isPaid ? 'Lunas' : rec.payment_status}
+                            </p>
+                          </div>
+                          <div className="text-right tabular-nums">
+                            <p className="text-sm font-semibold text-[#111111]">
+                              {formatIdr(rec.paid_amount)}
+                            </p>
+                            <p className="text-[11px] text-[#666666]">
+                              dari {formatIdr(rec.total_amount)}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold text-slate-800">Dashboard Siswa</h2>
         <p className="text-slate-600 mt-1">Selamat datang di portal pendaftaran SPMB</p>
       </div>
+
+      {docChecklist.some((d) => d.submission?.status === 'revision_requested') && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-6">
+          <div className="flex items-start gap-4">
+            <div className="h-10 w-10 bg-red-600 rounded-lg flex items-center justify-center flex-shrink-0">
+              <AlertCircle className="h-6 w-6 text-white" />
+            </div>
+            <div className="flex-1">
+              <h3 className="font-semibold text-red-900 mb-1">Berkas Persyaratan Perlu Upload Ulang</h3>
+              <ul className="text-sm text-red-800 space-y-1 mb-3">
+                {docChecklist
+                  .filter((d) => d.submission?.status === 'revision_requested')
+                  .map((d) => (
+                    <li key={d.requirement.id}>
+                      <strong>{d.requirement.name}</strong>
+                      {d.submission?.admin_notes ? `: ${d.submission.admin_notes}` : ''}
+                    </li>
+                  ))}
+              </ul>
+              <Link
+                to="/student/documents"
+                className="inline-flex items-center gap-2 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 transition-colors text-sm font-medium"
+              >
+                Upload Ulang Berkas
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       {(!application || application.status === 'draft') && (
         <div className="bg-blue-50 border border-blue-200 rounded-xl p-6">

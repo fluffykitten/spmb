@@ -72,6 +72,7 @@ Deno.serve(async (req) => {
     const {
       mode = 'single',
       phone,
+      groupId: overrideGroupId,
       templateKey,
       variables,
       applicantId,
@@ -142,16 +143,98 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Fetch WhatsApp groups from Fonnte (admin-only)
+    if (mode === 'get_groups') {
+      if (!isAdmin) {
+        return jsonResponse({ error: 'Forbidden: admin access required' }, 403);
+      }
+      const tokenToUse = (overrideToken ? String(overrideToken) : fonnteToken).trim();
+      if (!tokenToUse) {
+        return jsonResponse({ success: false, error: 'Fonnte API token is not configured', groups: [] }, 400);
+      }
+
+      try {
+        // Refresh Fonnte's cached group list (best-effort)
+        await fetch('https://api.fonnte.com/fetch-group', {
+          method: 'POST',
+          headers: { Authorization: tokenToUse },
+        }).catch(() => null);
+
+        const resp = await fetch('https://api.fonnte.com/get-whatsapp-group', {
+          method: 'POST',
+          headers: { Authorization: tokenToUse },
+        });
+        const result = await resp.json().catch(() => ({ status: false, reason: 'Invalid JSON response from Fonnte' }));
+
+        if (!resp.ok || result.status === false) {
+          return jsonResponse({
+            success: false,
+            groups: [],
+            error: result.reason || result.message || 'Gagal mengambil daftar grup dari Fonnte',
+          });
+        }
+
+        const rawList = Array.isArray(result.data)
+          ? result.data
+          : Array.isArray(result.groups)
+          ? result.groups
+          : [];
+        const groups = rawList
+          .filter((g: any) => g && (g.id || g.group_id))
+          .map((g: any) => ({
+            id: String(g.id || g.group_id),
+            name: String(g.name || g.subject || g.id || g.group_id),
+          }));
+
+        return jsonResponse({ success: true, groups });
+      } catch (err) {
+        return jsonResponse(
+          { success: false, groups: [], error: err instanceof Error ? err.message : 'Failed to connect to Fonnte API' },
+          502
+        );
+      }
+    }
+
     if (!isAdmin && (!templateKey || !STUDENT_ALLOWED_TEMPLATES.has(templateKey))) {
       return jsonResponse({ error: 'Forbidden: template not permitted for non-admin users' }, 403);
     }
 
     if (mode === 'group') {
-      if (!fonnteEnabled || !fonnteGroupEnabled) {
+      const effectiveGroupId = isAdmin && overrideGroupId
+        ? String(overrideGroupId).trim()
+        : groupId.trim();
+
+      if (!isAdmin && (!fonnteEnabled || !fonnteGroupEnabled)) {
         return jsonResponse({ success: false, message: 'Group notifications are disabled' });
       }
-      if (!fonnteToken || !groupId) {
+      if (isAdmin && !overrideGroupId && (!fonnteEnabled || !fonnteGroupEnabled)) {
+        return jsonResponse({ success: false, message: 'Group notifications are disabled' });
+      }
+      if (!fonnteToken || !effectiveGroupId) {
         return jsonResponse({ error: 'WhatsApp API or group ID not configured' }, 500);
+      }
+      if (!effectiveGroupId.endsWith('@g.us')) {
+        return jsonResponse({ error: 'Invalid WhatsApp Group ID format (must end with @g.us)' }, 400);
+      }
+
+      // Rate-limit student-triggered group notifications (60s cooldown per user)
+      if (!isAdmin) {
+        const sixtySecondsAgo = new Date(Date.now() - 60_000).toISOString();
+        const { count: recentCount } = await adminClient
+          .from('whatsapp_logs')
+          .select('id', { count: 'exact', head: true })
+          .eq('sent_by', auth.user.id)
+          .eq('recipient_name', 'GROUP')
+          .gte('created_at', sixtySecondsAgo);
+
+        if ((recentCount ?? 0) > 0) {
+          return jsonResponse({ error: 'Too many group notifications. Please wait a moment.' }, 429);
+        }
+      }
+
+      const safeVariables: Record<string, unknown> = { ...(variables || {}) };
+      if (!isAdmin && auth.profile.full_name) {
+        safeVariables.nama_lengkap = auth.profile.full_name;
       }
 
       let messageBody = isAdmin && message ? String(message) : '';
@@ -168,7 +251,7 @@ Deno.serve(async (req) => {
         }
 
         messageBody = String(tpl.message_body);
-        for (const [key, val] of Object.entries(variables || {})) {
+        for (const [key, val] of Object.entries(safeVariables)) {
           messageBody = messageBody.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), String(val ?? ''));
         }
       }
@@ -180,17 +263,17 @@ Deno.serve(async (req) => {
       const logId = crypto.randomUUID();
       await adminClient.from('whatsapp_logs').insert({
         id: logId,
-        recipient_phone: groupId,
+        recipient_phone: effectiveGroupId,
         recipient_name: 'GROUP',
         message_type: templateKey || 'group_message',
         message_body: messageBody,
         status: 'pending',
-        applicant_id: null,
+        applicant_id: applicantId || null,
         sent_by: auth.user.id,
       });
 
       const sendResult = await callFonnteSend(fonnteToken, {
-        target: groupId,
+        target: effectiveGroupId,
         message: messageBody,
       });
 
@@ -210,12 +293,28 @@ Deno.serve(async (req) => {
     }
 
     // Single message mode
-    if (!fonnteEnabled) {
+    const effectiveToken = isAdmin && overrideToken ? String(overrideToken).trim() : fonnteToken;
+    if (!fonnteEnabled && !(isAdmin && overrideToken)) {
       return jsonResponse({ success: false, message: 'WhatsApp notifications are disabled' });
     }
 
-    if (!fonnteToken) {
+    if (!effectiveToken) {
       return jsonResponse({ error: 'WhatsApp API not configured' }, 500);
+    }
+
+    // Rate-limit student-triggered single notifications (30s cooldown per user)
+    if (!isAdmin) {
+      const thirtySecondsAgo = new Date(Date.now() - 30_000).toISOString();
+      const { count: recentSingleCount } = await adminClient
+        .from('whatsapp_logs')
+        .select('id', { count: 'exact', head: true })
+        .eq('sent_by', auth.user.id)
+        .neq('recipient_name', 'GROUP')
+        .gte('created_at', thirtySecondsAgo);
+
+      if ((recentSingleCount ?? 0) > 0) {
+        return jsonResponse({ error: 'Too many WhatsApp requests. Please wait a moment.' }, 429);
+      }
     }
 
     // Non-admins can only send notifications to their own registered phone number
@@ -264,7 +363,7 @@ Deno.serve(async (req) => {
       sent_by: auth.user.id,
     });
 
-    const sendResult = await callFonnteSend(fonnteToken, {
+    const sendResult = await callFonnteSend(effectiveToken, {
       target: formattedPhone,
       message: messageBody,
       countryCode,

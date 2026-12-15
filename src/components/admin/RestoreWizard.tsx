@@ -1,15 +1,28 @@
 import { useState } from 'react';
-import { Upload, FileCheck, AlertTriangle, RefreshCw, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
+import { Upload, FileCheck, AlertTriangle, RefreshCw, CheckCircle2, XCircle, Loader2, Cloud, HardDrive } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
-import { validateBackupFile, restoreBackup, type BackupData, type RestoreProgress } from '../../lib/backupService';
+import { validateBackupFile, restoreBackup, formatFileSize, type BackupData, type RestoreProgress } from '../../lib/backupService';
+import {
+  downloadGDriveBackup,
+  getGDriveStatus,
+  listGDriveBackups,
+  type GDriveFile,
+} from '../../lib/gdriveBackup';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 
 export default function RestoreWizard() {
+  const [sourceMode, setSourceMode] = useState<'local' | 'gdrive'>('local');
   const [file, setFile] = useState<File | null>(null);
   const [backupData, setBackupData] = useState<BackupData | null>(null);
   const [validating, setValidating] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [conflictResolution, setConflictResolution] = useState<'overwrite' | 'skip' | 'merge'>('overwrite');
+  const [gdriveConnected, setGdriveConnected] = useState<boolean | null>(null);
+  const [gdriveFiles, setGdriveFiles] = useState<GDriveFile[]>([]);
+  const [gdriveFolderName, setGdriveFolderName] = useState<string>('SPMB Backups');
+  const [gdriveLoading, setGdriveLoading] = useState(false);
+  const [gdriveDownloadingId, setGdriveDownloadingId] = useState<string | null>(null);
+  const [gdriveError, setGdriveError] = useState<string | null>(null);
+  const [conflictResolution, setConflictResolution] = useState<'overwrite' | 'skip' | 'merge'>('merge');
   const [createSafetyBackup, setCreateSafetyBackup] = useState(true);
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -83,6 +96,65 @@ export default function RestoreWizard() {
     }
   };
 
+  const loadDriveFiles = async () => {
+    setGdriveLoading(true);
+    setGdriveError(null);
+    try {
+      const status = await getGDriveStatus();
+      setGdriveConnected(status.connected);
+      if (!status.connected) {
+        setGdriveFiles([]);
+        return;
+      }
+      const res = await listGDriveBackups();
+      setGdriveFiles(res.files);
+      setGdriveFolderName(res.folderName || 'SPMB Backups');
+    } catch (err: any) {
+      setGdriveError(err.message || 'Gagal memuat file backup dari Google Drive');
+    } finally {
+      setGdriveLoading(false);
+    }
+  };
+
+  const handleSourceModeChange = (mode: 'local' | 'gdrive') => {
+    setSourceMode(mode);
+    if (mode === 'gdrive') {
+      loadDriveFiles();
+    }
+  };
+
+  const handleSelectDriveFile = async (driveFile: GDriveFile) => {
+    setGdriveDownloadingId(driveFile.id);
+    setGdriveError(null);
+    setValidationError(null);
+    setBackupData(null);
+    setRestoreComplete(false);
+    setRestoreError(null);
+
+    try {
+      const res = await downloadGDriveBackup(driveFile.id);
+      const blob = new Blob([JSON.stringify(res.content)], { type: 'application/json' });
+      const syntheticFile = new File([blob], res.fileName || driveFile.name, {
+        type: 'application/json',
+      });
+      setFile(syntheticFile);
+      setValidating(true);
+      const validated = await validateBackupFile(syntheticFile);
+      setValidating(false);
+
+      if (validated.valid && validated.data) {
+        setBackupData(validated.data);
+      } else {
+        setValidationError(validated.error || 'File backup dari Google Drive tidak valid');
+      }
+    } catch (err: any) {
+      setValidating(false);
+      setGdriveError(err.message || 'Gagal mengunduh file backup dari Google Drive');
+    } finally {
+      setGdriveDownloadingId(null);
+    }
+  };
+
   const handleReset = () => {
     setFile(null);
     setBackupData(null);
@@ -119,6 +191,9 @@ export default function RestoreWizard() {
                 <li>This operation cannot be easily undone</li>
                 <li>Consider creating a safety backup before proceeding</li>
                 <li>Ensure the backup file is from a trusted source</li>
+                <li>
+                  JSON backups include <code className="bg-gray-100 px-1 rounded">public.*</code> data only (Auth login accounts and secret API tokens like <code className="bg-gray-100 px-1 rounded">fonnte_api_token</code> are excluded). Restoring into the same Supabase project preserves user links; restoring into a brand-new project requires matching Auth users.
+                </li>
               </ul>
             </div>
           </div>
@@ -126,28 +201,132 @@ export default function RestoreWizard() {
       )}
 
       {!file && !restoring && !restoreComplete && (
-        <div className="bg-white rounded-lg shadow-sm p-6 border border-gray-200">
-          <h2 className="text-xl font-semibold text-gray-900 mb-4">Upload Backup File</h2>
-
-          <div
-            {...getRootProps()}
-            className={`
-              border-2 border-dashed rounded-lg p-12 text-center cursor-pointer transition-all
-              ${isDragActive
-                ? 'border-blue-500 bg-blue-50'
-                : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
-              }
-            `}
-          >
-            <input {...getInputProps()} />
-            <Upload className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-            <p className="text-lg text-gray-700 font-medium mb-2">
-              {isDragActive ? 'Drop your backup file here' : 'Drop backup file here or click to browse'}
-            </p>
-            <p className="text-sm text-gray-500">
-              Accepts JSON backup files only
-            </p>
+        <div className="bg-white rounded-lg shadow-sm p-6 border border-gray-200 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <h2 className="text-xl font-semibold text-gray-900">Pilih Sumber File Backup</h2>
+            <div className="inline-flex rounded-lg border border-gray-200 p-1 bg-gray-50">
+              <button
+                type="button"
+                onClick={() => handleSourceModeChange('local')}
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                  sourceMode === 'local'
+                    ? 'bg-white text-blue-600 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <HardDrive className="w-4 h-4" />
+                Upload File Lokal
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSourceModeChange('gdrive')}
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                  sourceMode === 'gdrive'
+                    ? 'bg-white text-blue-600 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <Cloud className="w-4 h-4" />
+                Ambil dari Google Drive
+              </button>
+            </div>
           </div>
+
+          {sourceMode === 'local' ? (
+            <div
+              {...getRootProps()}
+              className={`
+                border-2 border-dashed rounded-lg p-12 text-center cursor-pointer transition-all
+                ${isDragActive
+                  ? 'border-blue-500 bg-blue-50'
+                  : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
+                }
+              `}
+            >
+              <input {...getInputProps()} />
+              <Upload className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+              <p className="text-lg text-gray-700 font-medium mb-2">
+                {isDragActive ? 'Drop your backup file here' : 'Drop backup file here or click to browse'}
+              </p>
+              <p className="text-sm text-gray-500">
+                Accepts JSON backup files only
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <p className="text-sm text-gray-600">
+                  Menampilkan file backup dari folder Google Drive{' '}
+                  <span className="font-medium text-gray-900">{gdriveFolderName}</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={loadDriveFiles}
+                  disabled={gdriveLoading}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm text-blue-600 hover:bg-blue-50 rounded-lg transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-4 h-4 ${gdriveLoading ? 'animate-spin' : ''}`} />
+                  Refresh
+                </button>
+              </div>
+
+              {gdriveError && (
+                <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-700">
+                  {gdriveError}
+                </div>
+              )}
+
+              {gdriveLoading ? (
+                <div className="flex items-center justify-center gap-2 py-10 text-gray-600 text-sm">
+                  <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+                  Memuat daftar backup dari Google Drive...
+                </div>
+              ) : gdriveConnected === false ? (
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm text-amber-800">
+                  Google Drive belum dihubungkan. Buka tab <strong>Google Drive</strong> terlebih
+                  dahulu untuk menghubungkan 1 akun Google sekolah.
+                </div>
+              ) : gdriveFiles.length === 0 ? (
+                <div className="text-center py-10 border border-dashed border-gray-300 rounded-lg text-sm text-gray-500">
+                  Belum ada file backup JSON di folder Google Drive ({gdriveFolderName}).
+                </div>
+              ) : (
+                <div className="divide-y divide-gray-200 border border-gray-200 rounded-lg overflow-hidden">
+                  {gdriveFiles.map((driveFile) => (
+                    <div
+                      key={driveFile.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 hover:bg-gray-50"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-medium text-gray-900 truncate">{driveFile.name}</p>
+                        <p className="text-xs text-gray-500 mt-1">
+                          {driveFile.size ? `${formatFileSize(Number(driveFile.size))} • ` : ''}
+                          {driveFile.createdTime
+                            ? new Date(driveFile.createdTime).toLocaleString()
+                            : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectDriveFile(driveFile)}
+                        disabled={gdriveDownloadingId !== null}
+                        className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex-shrink-0"
+                      >
+                        {gdriveDownloadingId === driveFile.id ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            Mengunduh...
+                          </>
+                        ) : (
+                          'Pilih untuk Restore'
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

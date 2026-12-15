@@ -1,3 +1,254 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --theme-accent: #0f766e;
+  --theme-accent-fg: #ffffff;
+  --theme-accent-soft: rgba(15, 118, 110, 0.1);
+  --theme-accent-ring: rgba(15, 118, 110, 0.2);
+}
+
+.tabular-nums-strict {
+  font-variant-numeric: tabular-nums;
+}
+
+/* =====================================================================
+   Minimalist School Registration Portal Theme Layer
+   ===================================================================== */
+[data-theme="minimalist"] body {
+  font-family: 'Plus Jakarta Sans', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background-color: #ffffff;
+  color: #111111;
+  -webkit-font-smoothing: antialiased;
+}
+
+[data-theme="minimalist"] .bg-slate-50,
+[data-theme="minimalist"] .bg-gray-50 {
+  background-color: #fafafa;
+}
+
+[data-theme="minimalist"] .border-slate-200,
+[data-theme="minimalist"] .border-slate-300,
+[data-theme="minimalist"] .border-gray-200,
+[data-theme="minimalist"] .border-gray-300 {
+  border-color: #e5e5e5;
+}
+
+[data-theme="minimalist"] .divide-slate-200 > :not([hidden]) ~ :not([hidden]),
+[data-theme="minimalist"] .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e5e5e5;
+}
+
+/* Remove heavy drop shadows in favor of crisp hairline borders */
+[data-theme="minimalist"] .shadow-sm,
+[data-theme="minimalist"] .shadow,
+[data-theme="minimalist"] .shadow-md,
+[data-theme="minimalist"] .shadow-lg,
+[data-theme="minimalist"] .shadow-xl,
+[data-theme="minimalist"] .shadow-2xl {
+  box-shadow: none !important;
+}
+
+/* Neutralize decorative gradients in shared & admin panels */
+[data-theme="minimalist"] .bg-gradient-to-r,
+[data-theme="minimalist"] .bg-gradient-to-br,
+[data-theme="minimalist"] .bg-gradient-to-b {
+  background-image: none !important;
+  background-color: #fafafa;
+  border: 1px solid #e5e5e5;
+  color: #111111;
+}
+
+[data-theme="minimalist"] .bg-gradient-to-r *,
+[data-theme="minimalist"] .bg-gradient-to-br *,
+[data-theme="minimalist"] .bg-gradient-to-b * {
+  color: inherit;
+}
+
+/* Single signal accent color for primary action buttons */
+[data-theme="minimalist"] button.bg-blue-600,
+[data-theme="minimalist"] a.bg-blue-600,
+[data-theme="minimalist"] button.bg-emerald-600,
+[data-theme="minimalist"] a.bg-emerald-600,
+[data-theme="minimalist"] .theme-accent-bg {
+  background-color: var(--theme-accent) !important;
+  color: var(--theme-accent-fg) !important;
+  border-color: var(--theme-accent) !important;
+}
+
+[data-theme="minimalist"] button.bg-blue-600:hover,
+[data-theme="minimalist"] a.bg-blue-600:hover,
+[data-theme="minimalist"] button.bg-emerald-600:hover,
+[data-theme="minimalist"] a.bg-emerald-600:hover,
+[data-theme="minimalist"] .theme-accent-bg:hover {
+  filter: brightness(0.92);
+}
+
+[data-theme="minimalist"] .text-blue-600,
+[data-theme="minimalist"] .text-emerald-600 {
+  color: var(--theme-accent);
+}
+
+[data-theme="minimalist"] .border-blue-600 {
+  border-color: var(--theme-accent);
+}
+
+[data-theme="minimalist"] .bg-blue-50 {
+  background-color: var(--theme-accent-soft);
+}
+
+/* Crisp focus states with single signal accent */
+[data-theme="minimalist"] input:focus,
+[data-theme="minimalist"] select:focus,
+[data-theme="minimalist"] textarea:focus {
+  border-color: var(--theme-accent) !important;
+  box-shadow: 0 0 0 3px var(--theme-accent-ring) !important;
+  outline: none;
+}
+
+/* Tabular numerals across tables, IDs, dates, counts */
+[data-theme="minimalist"] table td,
+[data-theme="minimalist"] table th,
+[data-theme="minimalist"] .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="minimalist"] .text-slate-800,
+[data-theme="minimalist"] .text-slate-900,
+[data-theme="minimalist"] .text-gray-900 {
+  color: #111111;
+}
+
+[data-theme="minimalist"] .text-slate-600,
+[data-theme="minimalist"] .text-gray-600,
+[data-theme="minimalist"] .text-slate-500,
+[data-theme="minimalist"] .text-gray-500 {
+  color: #666666;
+}
+
+/* =====================================================================
+   Academic Heritage Theme Layer (#FAF8F5 ivory, #E7E2D8 parchment, Serif)
+   ===================================================================== */
+[data-theme="heritage"] {
+  --theme-gold: #b08d57;
+}
+
+[data-theme="heritage"] body {
+  font-family: 'Plus Jakarta Sans', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background-color: #faf8f5;
+  color: #1c1917;
+  -webkit-font-smoothing: antialiased;
+}
+
+[data-theme="heritage"] h1,
+[data-theme="heritage"] h2,
+[data-theme="heritage"] h3,
+[data-theme="heritage"] .font-serif-editorial {
+  font-family: 'Newsreader', Georgia, Cambria, 'Times New Roman', serif;
+  letter-spacing: -0.015em;
+}
+
+[data-theme="heritage"] .bg-slate-50,
+[data-theme="heritage"] .bg-gray-50,
+[data-theme="heritage"] .bg-\[\#FAFAFA\] {
+  background-color: #f5f1e8;
+}
+
+[data-theme="heritage"] .border-slate-200,
+[data-theme="heritage"] .border-slate-300,
+[data-theme="heritage"] .border-gray-200,
+[data-theme="heritage"] .border-gray-300,
+[data-theme="heritage"] .border-\[\#E5E5E5\] {
+  border-color: #e7e2d8;
+}
+
+[data-theme="heritage"] .divide-slate-200 > :not([hidden]) ~ :not([hidden]),
+[data-theme="heritage"] .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e7e2d8;
+}
+
+[data-theme="heritage"] .shadow-sm,
+[data-theme="heritage"] .shadow,
+[data-theme="heritage"] .shadow-md,
+[data-theme="heritage"] .shadow-lg,
+[data-theme="heritage"] .shadow-xl,
+[data-theme="heritage"] .shadow-2xl {
+  box-shadow: none !important;
+}
+
+[data-theme="heritage"] .bg-gradient-to-r,
+[data-theme="heritage"] .bg-gradient-to-br,
+[data-theme="heritage"] .bg-gradient-to-b {
+  background-image: none !important;
+  background-color: #f5f1e8;
+  border: 1px solid #e7e2d8;
+  color: #1c1917;
+}
+
+[data-theme="heritage"] .bg-gradient-to-r *,
+[data-theme="heritage"] .bg-gradient-to-br *,
+[data-theme="heritage"] .bg-gradient-to-b * {
+  color: inherit;
+}
+
+[data-theme="heritage"] button.bg-blue-600,
+[data-theme="heritage"] a.bg-blue-600,
+[data-theme="heritage"] button.bg-emerald-600,
+[data-theme="heritage"] a.bg-emerald-600,
+[data-theme="heritage"] .theme-accent-bg {
+  background-color: var(--theme-accent) !important;
+  color: var(--theme-accent-fg) !important;
+  border-color: var(--theme-accent) !important;
+}
+
+[data-theme="heritage"] button.bg-blue-600:hover,
+[data-theme="heritage"] a.bg-blue-600:hover,
+[data-theme="heritage"] button.bg-emerald-600:hover,
+[data-theme="heritage"] a.bg-emerald-600:hover,
+[data-theme="heritage"] .theme-accent-bg:hover {
+  filter: brightness(0.92);
+}
+
+[data-theme="heritage"] .text-blue-600,
+[data-theme="heritage"] .text-emerald-600 {
+  color: var(--theme-accent);
+}
+
+[data-theme="heritage"] .border-blue-600 {
+  border-color: var(--theme-accent);
+}
+
+[data-theme="heritage"] .bg-blue-50 {
+  background-color: var(--theme-accent-soft);
+}
+
+[data-theme="heritage"] input:focus,
+[data-theme="heritage"] select:focus,
+[data-theme="heritage"] textarea:focus {
+  border-color: var(--theme-accent) !important;
+  box-shadow: 0 0 0 3px var(--theme-accent-ring) !important;
+  outline: none;
+}
+
+[data-theme="heritage"] table td,
+[data-theme="heritage"] table th,
+[data-theme="heritage"] .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="heritage"] .text-slate-800,
+[data-theme="heritage"] .text-slate-900,
+[data-theme="heritage"] .text-gray-900,
+[data-theme="heritage"] .text-\[\#111111\] {
+  color: #1c1917;
+}
+
+[data-theme="heritage"] .text-slate-600,
+[data-theme="heritage"] .text-gray-600,
+[data-theme="heritage"] .text-slate-500,
+[data-theme="heritage"] .text-gray-500,
+[data-theme="heritage"] .text-\[\#666666\] {
+  color: #57534e;
+}
+

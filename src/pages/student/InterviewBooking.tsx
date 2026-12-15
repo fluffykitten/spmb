@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { Calendar, Clock, MapPin, Video, CheckCircle, XCircle, AlertCircle, Edit2 } from 'lucide-react';
 import { format, addDays } from 'date-fns';
+import { sendWhatsAppGroupNotification } from '../../lib/whatsappNotification';
 
 interface InterviewRequest {
   id: string;
@@ -228,12 +229,17 @@ export const InterviewBooking: React.FC = () => {
         alert('Permintaan interview berhasil diajukan!');
 
         // Send group notification for interview scheduled
-        const { sendWhatsAppGroupNotification } = await import('../../lib/whatsappNotification');
+        const formattedInterviewDate = new Date(`${formData.proposed_date}T00:00:00`).toLocaleDateString('id-ID', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric'
+        });
         sendWhatsAppGroupNotification({
           templateKey: 'group_interview_scheduled',
+          applicantId: applicantId || undefined,
           variables: {
             nama_lengkap: user?.user_metadata?.full_name || 'Calon Siswa',
-            interview_date: formData.proposed_date,
+            interview_date: formattedInterviewDate,
             interview_time: `${formData.proposed_time_start} - ${proposed_time_end}`
           }
         }).catch(err => {

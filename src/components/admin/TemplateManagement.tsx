@@ -1,16 +1,51 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
-import { Search, Plus, Edit, Trash2, Copy, Loader, AlertCircle } from 'lucide-react';
+import {
+  Search,
+  Edit,
+  Loader,
+  AlertCircle,
+  RotateCcw,
+  Users,
+  User,
+  MessageSquare,
+  X,
+  Save,
+  CheckCircle2,
+  Plus
+} from 'lucide-react';
 import { WhatsAppTemplate } from '../../lib/whatsappNotification';
-import { VariableCheatSheet } from './VariableCheatSheet';
+import { WHATSAPP_TEMPLATE_META, VARIABLE_INFO } from '../../lib/whatsappTemplateDefaults';
+
+type CategoryTab = 'student' | 'group';
+
+const formatPreviewFragments = (rawText: string): React.ReactNode[] => {
+  const filled = rawText.replace(/\{\{([a-zA-Z0-9_]+)\}\}/g, (_match, key) => {
+    return VARIABLE_INFO[key]?.sample || `[${key}]`;
+  });
+
+  // Render WhatsApp *bold* segments safely without HTML injection
+  const parts = filled.split(/(\*[^*\n]+\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <strong key={idx} className="font-semibold text-slate-900">
+          {part.slice(1, -1)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+};
 
 export const TemplateManagement: React.FC = () => {
   const [templates, setTemplates] = useState<WhatsAppTemplate[]>([]);
-  const [filteredTemplates, setFilteredTemplates] = useState<WhatsAppTemplate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [categoryTab, setCategoryTab] = useState<CategoryTab>('student');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all');
-  const [showModal, setShowModal] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<WhatsAppTemplate | null>(null);
   const [usageStats, setUsageStats] = useState<Record<string, number>>({});
 
@@ -20,12 +55,15 @@ export const TemplateManagement: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    filterTemplates();
-  }, [templates, searchQuery, filterStatus]);
+    if (!toastMsg) return;
+    const t = setTimeout(() => setToastMsg(null), 4000);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
 
   const fetchTemplates = async () => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const { data, error } = await supabase
         .from('whatsapp_templates')
         .select('*')
@@ -35,7 +73,7 @@ export const TemplateManagement: React.FC = () => {
       setTemplates(data || []);
     } catch (error) {
       console.error('Error fetching templates:', error);
-      alert('Failed to load templates');
+      setErrorMsg('Gagal memuat daftar template pesan: ' + (error as Error).message);
     } finally {
       setLoading(false);
     }
@@ -43,86 +81,64 @@ export const TemplateManagement: React.FC = () => {
 
   const fetchUsageStats = async () => {
     try {
-      const { data, error } = await supabase
-        .from('whatsapp_logs')
-        .select('message_type');
-
+      const { data, error } = await supabase.from('whatsapp_logs').select('message_type');
       if (error) throw error;
 
       const stats: Record<string, number> = {};
       (data || []).forEach((log) => {
         stats[log.message_type] = (stats[log.message_type] || 0) + 1;
       });
-
       setUsageStats(stats);
     } catch (error) {
       console.error('Error fetching usage stats:', error);
     }
   };
 
-  const filterTemplates = () => {
-    let filtered = templates;
+  const categoryCounts = useMemo(() => {
+    const studentCount = templates.filter((t) => !t.template_key.startsWith('group_')).length;
+    const groupCount = templates.filter((t) => t.template_key.startsWith('group_')).length;
+    return { student: studentCount, group: groupCount };
+  }, [templates]);
 
-    if (searchQuery) {
-      filtered = filtered.filter(t =>
-        t.template_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        t.template_key.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-    }
+  const filteredTemplates = useMemo(() => {
+    return templates.filter((t) => {
+      const isGroup = t.template_key.startsWith('group_');
+      if (categoryTab === 'group' && !isGroup) return false;
+      if (categoryTab === 'student' && isGroup) return false;
 
-    if (filterStatus !== 'all') {
-      filtered = filtered.filter(t =>
-        filterStatus === 'active' ? t.is_active : !t.is_active
-      );
-    }
+      if (filterStatus === 'active' && !t.is_active) return false;
+      if (filterStatus === 'inactive' && t.is_active) return false;
 
-    setFilteredTemplates(filtered);
-  };
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        const meta = WHATSAPP_TEMPLATE_META[t.template_key];
+        const matchTitle = meta?.title.toLowerCase().includes(q);
+        const matchTrigger = meta?.trigger.toLowerCase().includes(q);
+        const matchName = t.template_name.toLowerCase().includes(q);
+        const matchBody = t.message_body.toLowerCase().includes(q);
+        if (!matchTitle && !matchTrigger && !matchName && !matchBody) return false;
+      }
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this template?')) return;
+      return true;
+    });
+  }, [templates, categoryTab, filterStatus, searchQuery]);
 
+  const handleToggleActive = async (template: WhatsAppTemplate) => {
     try {
       const { error } = await supabase
         .from('whatsapp_templates')
-        .delete()
-        .eq('id', id);
+        .update({ is_active: !template.is_active })
+        .eq('id', template.id);
 
       if (error) throw error;
       await fetchTemplates();
-      alert('Template deleted successfully');
-    } catch (error) {
-      console.error('Error deleting template:', error);
-      alert('Failed to delete template');
-    }
-  };
-
-  const handleDuplicate = async (template: WhatsAppTemplate) => {
-    const newTemplate = {
-      ...template,
-      template_key: `${template.template_key}_copy`,
-      template_name: `${template.template_name} (Copy)`,
-      id: undefined,
-      created_at: undefined,
-      updated_at: undefined
-    };
-
-    setEditingTemplate(newTemplate as any);
-    setShowModal(true);
-  };
-
-  const handleToggleActive = async (id: string, currentStatus: boolean) => {
-    try {
-      const { error } = await supabase
-        .from('whatsapp_templates')
-        .update({ is_active: !currentStatus })
-        .eq('id', id);
-
-      if (error) throw error;
-      await fetchTemplates();
+      const metaTitle = WHATSAPP_TEMPLATE_META[template.template_key]?.title || template.template_name;
+      setToastMsg(
+        `Template "${metaTitle}" ${!template.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`
+      );
     } catch (error) {
       console.error('Error toggling template status:', error);
-      alert('Failed to update template status');
+      alert('Gagal mengubah status template.');
     }
   };
 
@@ -137,145 +153,183 @@ export const TemplateManagement: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="bg-white rounded-xl border border-slate-200 p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div>
-            <h3 className="text-lg font-semibold text-slate-800">Message Templates</h3>
-            <p className="text-sm text-slate-600 mt-1">{templates.length} total templates</p>
+    <div className="space-y-5">
+      {toastMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm text-emerald-900 font-medium">
+            <CheckCircle2 className="h-5 w-5 text-emerald-600 flex-shrink-0" />
+            <span>{toastMsg}</span>
           </div>
+          <button type="button" onClick={() => setToastMsg(null)} className="text-emerald-700">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-red-800">{errorMsg}</p>
+        </div>
+      )}
+
+      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 className="text-lg font-semibold text-slate-800">Template Pesan Otomatis</h3>
+            <p className="text-sm text-slate-600 mt-1">
+              Ubah isi kata-kata pesan yang dikirim sistem atau matikan jika tidak diperlukan
+            </p>
+          </div>
+        </div>
+
+        {/* 2 Clear Tabs: Pesan ke Siswa & Pesan ke Grup Panitia */}
+        <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => {
-              setEditingTemplate(null);
-              setShowModal(true);
-            }}
-            className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors flex items-center gap-2"
+            type="button"
+            onClick={() => setCategoryTab('student')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-medium border inline-flex items-center gap-2 transition-colors ${
+              categoryTab === 'student'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
           >
-            <Plus className="h-4 w-4" />
-            Add Template
+            <User className="h-4 w-4" />
+            Pesan ke Siswa
+            <span
+              className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                categoryTab === 'student' ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {categoryCounts.student}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCategoryTab('group')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-medium border inline-flex items-center gap-2 transition-colors ${
+              categoryTab === 'group'
+                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Users className="h-4 w-4" />
+            Pesan ke Grup Panitia
+            <span
+              className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                categoryTab === 'group' ? 'bg-blue-500 text-white' : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {categoryCounts.group}
+            </span>
           </button>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-4 mb-6">
+        {/* Search & Status Filter */}
+        <div className="flex flex-col sm:flex-row gap-3">
           <div className="flex-1 relative">
-            <Search className="h-5 w-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search templates..."
-              className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
+              placeholder="Cari nama atau isi pesan template..."
+              className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none text-sm"
             />
           </div>
           <select
             value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value as any)}
-            className="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
+            onChange={(e) => setFilterStatus(e.target.value as 'all' | 'active' | 'inactive')}
+            className="px-4 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none text-sm bg-white"
           >
-            <option value="all">All Status</option>
-            <option value="active">Active Only</option>
-            <option value="inactive">Inactive Only</option>
+            <option value="all">Semua Status</option>
+            <option value="active">Aktif Saja</option>
+            <option value="inactive">Nonaktif Saja</option>
           </select>
         </div>
 
+        {/* Template List */}
         <div className="space-y-3">
-          {filteredTemplates.map((template) => (
-            <div
-              key={template.id}
-              className="border border-slate-200 rounded-lg p-4 hover:border-slate-300 transition-colors"
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-2">
-                    <h4 className="font-medium text-slate-800">{template.template_name}</h4>
-                    <span className={`px-2 py-0.5 text-xs rounded-full font-medium ${template.is_active
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-slate-100 text-slate-600'
-                      }`}>
-                      {template.is_active ? 'Active' : 'Inactive'}
-                    </span>
-                  </div>
-                  <p className="text-sm text-slate-600 mb-2">
-                    <span className="font-mono text-xs bg-slate-100 px-2 py-1 rounded">
-                      {template.template_key}
-                    </span>
-                  </p>
-                  <p className="text-sm text-slate-600 line-clamp-2 mb-2">
-                    {template.message_body}
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-slate-500">
-                    <span>
-                      {Array.isArray(template.variables) ? template.variables.length : 0} variables
-                    </span>
-                    <span>
-                      Used {usageStats[template.template_key] || 0} times
-                    </span>
-                  </div>
-                </div>
+          {filteredTemplates.map((template) => {
+            const meta = WHATSAPP_TEMPLATE_META[template.template_key];
+            const friendlyTitle = meta?.title || template.template_name;
+            const triggerDesc =
+              meta?.trigger || 'Template pesan notifikasi WhatsApp otomatis.';
 
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <button
-                    onClick={() => handleToggleActive(template.id, template.is_active)}
-                    className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${template.is_active
-                        ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
+            return (
+              <div
+                key={template.id}
+                className="border border-slate-200 rounded-xl p-4 hover:border-emerald-300 transition-colors"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <h4 className="font-semibold text-slate-800">{friendlyTitle}</h4>
+                      <span
+                        className={`px-2 py-0.5 text-xs rounded-full font-medium ${
+                          template.is_active
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {template.is_active ? 'Aktif' : 'Nonaktif'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mb-2">{triggerDesc}</p>
+                    <p className="text-sm text-slate-700 bg-slate-50 border border-slate-100 rounded-lg p-2.5 line-clamp-2 whitespace-pre-wrap">
+                      {template.message_body}
+                    </p>
+                    <div className="mt-2 text-xs text-slate-500">
+                      Terkirim {usageStats[template.template_key] || 0} kali
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleActive(template)}
+                      className={`px-3 py-2 text-xs font-medium rounded-lg transition-colors ${
+                        template.is_active
+                          ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
                       }`}
-                  >
-                    {template.is_active ? 'Deactivate' : 'Activate'}
-                  </button>
-                  <button
-                    onClick={() => handleDuplicate(template)}
-                    className="p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                    title="Duplicate"
-                  >
-                    <Copy className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => {
-                      setEditingTemplate(template);
-                      setShowModal(true);
-                    }}
-                    className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                    title="Edit"
-                  >
-                    <Edit className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(template.id)}
-                    className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                    title="Delete"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                    >
+                      {template.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingTemplate(template)}
+                      className="px-3.5 py-2 bg-emerald-600 text-white text-xs font-medium rounded-lg hover:bg-emerald-700 transition-colors inline-flex items-center gap-1.5"
+                    >
+                      <Edit className="h-3.5 w-3.5" />
+                      Ubah Pesan
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
 
           {filteredTemplates.length === 0 && (
             <div className="text-center py-12">
-              <AlertCircle className="h-12 w-12 text-slate-300 mx-auto mb-4" />
-              <p className="text-slate-500">
-                {searchQuery || filterStatus !== 'all'
-                  ? 'No templates match your filters'
-                  : 'No templates yet. Create your first template!'}
+              <AlertCircle className="h-12 w-12 text-slate-300 mx-auto mb-3" />
+              <p className="text-slate-500 text-sm">
+                Tidak ada template yang cocok dengan pencarian atau filter.
               </p>
             </div>
           )}
         </div>
       </div>
 
-      {showModal && (
-        <TemplateFormModal
+      {editingTemplate && (
+        <TemplateEditorModal
           template={editingTemplate}
-          onClose={() => {
-            setShowModal(false);
-            setEditingTemplate(null);
-          }}
-          onSuccess={() => {
-            setShowModal(false);
+          onClose={() => setEditingTemplate(null)}
+          onSuccess={(title) => {
             setEditingTemplate(null);
             fetchTemplates();
+            setToastMsg(`Template "${title}" berhasil diperbarui.`);
           }}
         />
       )}
@@ -283,64 +337,37 @@ export const TemplateManagement: React.FC = () => {
   );
 };
 
-interface TemplateFormModalProps {
-  template: WhatsAppTemplate | null;
+interface TemplateEditorModalProps {
+  template: WhatsAppTemplate;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (title: string) => void;
 }
 
-const TemplateFormModal: React.FC<TemplateFormModalProps> = ({ template, onClose, onSuccess }) => {
-  const [formData, setFormData] = useState({
-    template_key: template?.template_key || '',
-    template_name: template?.template_name || '',
-    message_body: template?.message_body || '',
-    variables: Array.isArray(template?.variables) ? template.variables : [],
-    is_active: template?.is_active ?? true
-  });
-  const [newVariable, setNewVariable] = useState('');
+const TemplateEditorModal: React.FC<TemplateEditorModalProps> = ({
+  template,
+  onClose,
+  onSuccess
+}) => {
+  const meta = WHATSAPP_TEMPLATE_META[template.template_key];
+  const friendlyTitle = meta?.title || template.template_name;
+  const variablesList = Array.isArray(template.variables) ? template.variables : [];
+
+  const [messageBody, setMessageBody] = useState(template.message_body);
+  const [isActive, setIsActive] = useState(template.is_active);
   const [saving, setSaving] = useState(false);
-  const [charCount, setCharCount] = useState(template?.message_body.length || 0);
 
-  useEffect(() => {
-    setCharCount(formData.message_body.length);
-  }, [formData.message_body]);
-
-  const handleAddVariable = () => {
-    if (!newVariable.trim()) return;
-    if (formData.variables.includes(newVariable.trim())) {
-      alert('Variable already exists');
+  const handleInsertVariable = (variable: string) => {
+    const textarea = document.getElementById('template_message_body') as HTMLTextAreaElement | null;
+    if (!textarea) {
+      setMessageBody((prev) => prev + `{{${variable}}}`);
       return;
     }
 
-    setFormData({
-      ...formData,
-      variables: [...formData.variables, newVariable.trim()]
-    });
-    setNewVariable('');
-  };
-
-  const handleRemoveVariable = (variable: string) => {
-    setFormData({
-      ...formData,
-      variables: formData.variables.filter(v => v !== variable)
-    });
-  };
-
-  const handleInsertVariable = (variable: string) => {
-    const textarea = document.getElementById('message_body') as HTMLTextAreaElement;
-    if (!textarea) return;
-
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
-    const text = formData.message_body;
-    const before = text.substring(0, start);
-    const after = text.substring(end);
     const placeholder = `{{${variable}}}`;
-
-    setFormData({
-      ...formData,
-      message_body: before + placeholder + after
-    });
+    const nextValue = messageBody.substring(0, start) + placeholder + messageBody.substring(end);
+    setMessageBody(nextValue);
 
     setTimeout(() => {
       textarea.focus();
@@ -348,48 +375,35 @@ const TemplateFormModal: React.FC<TemplateFormModalProps> = ({ template, onClose
     }, 0);
   };
 
+  const handleResetDefault = () => {
+    if (!meta?.defaultBody) return;
+    if (!confirm('Kembalikan isi pesan ke teks bawaan sistem?')) return;
+    setMessageBody(meta.defaultBody);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (!formData.template_key || !formData.template_name || !formData.message_body) {
-      alert('Please fill in all required fields');
+    if (!messageBody.trim()) {
+      alert('Isi pesan tidak boleh kosong.');
       return;
     }
 
     try {
       setSaving(true);
+      const { error } = await supabase
+        .from('whatsapp_templates')
+        .update({
+          message_body: messageBody,
+          is_active: isActive,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', template.id);
 
-      if (template) {
-        const { error } = await supabase
-          .from('whatsapp_templates')
-          .update({
-            template_name: formData.template_name,
-            message_body: formData.message_body,
-            variables: formData.variables,
-            is_active: formData.is_active
-          })
-          .eq('id', template.id);
-
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from('whatsapp_templates')
-          .insert({
-            template_key: formData.template_key,
-            template_name: formData.template_name,
-            message_body: formData.message_body,
-            variables: formData.variables,
-            is_active: formData.is_active
-          });
-
-        if (error) throw error;
-      }
-
-      alert(template ? 'Template updated successfully' : 'Template created successfully');
-      onSuccess();
+      if (error) throw error;
+      onSuccess(friendlyTitle);
     } catch (error) {
       console.error('Error saving template:', error);
-      alert('Failed to save template: ' + (error as Error).message);
+      alert('Gagal menyimpan template: ' + (error as Error).message);
     } finally {
       setSaving(false);
     }
@@ -397,155 +411,135 @@ const TemplateFormModal: React.FC<TemplateFormModalProps> = ({ template, onClose
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto">
-        <div className="p-6 border-b border-slate-200">
-          <h3 className="text-xl font-bold text-slate-800">
-            {template ? 'Edit Template' : 'Create Template'}
-          </h3>
+      <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4 bg-slate-50">
+          <div>
+            <h3 className="text-lg font-bold text-slate-800">{friendlyTitle}</h3>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {meta?.trigger || 'Edit isi pesan notifikasi otomatis'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-200/70 rounded-lg"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">
-                Template Key * <span className="text-xs text-slate-500">(unique identifier)</span>
+        <form id="template-editor-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Left: Editor & Variable Buttons */}
+            <div className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="template_message_body" className="text-sm font-medium text-slate-700">
+                    Isi Pesan WhatsApp
+                  </label>
+                  <span className="text-xs text-slate-500">{messageBody.length} karakter</span>
+                </div>
+                <textarea
+                  id="template_message_body"
+                  rows={8}
+                  value={messageBody}
+                  onChange={(e) => setMessageBody(e.target.value)}
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none text-sm leading-relaxed"
+                  required
+                />
+                <p className="text-xs text-slate-500 mt-1">
+                  Tips: Gunakan tanda bintang <code className="bg-slate-100 px-1 rounded">*teks*</code> untuk menebalkan huruf.
+                </p>
+              </div>
+
+              {variablesList.length > 0 && (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
+                  <p className="text-xs font-semibold text-slate-700">
+                    Klik untuk sisipkan data otomatis:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {variablesList.map((variable) => {
+                      const label = VARIABLE_INFO[variable]?.label || variable;
+                      return (
+                        <button
+                          key={variable}
+                          type="button"
+                          onClick={() => handleInsertVariable(variable)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-300 hover:border-emerald-500 hover:text-emerald-700 rounded-lg text-xs font-medium text-slate-700 transition-colors shadow-sm"
+                        >
+                          <Plus className="h-3 w-3 text-emerald-600" />
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={isActive}
+                  onChange={(e) => setIsActive(e.target.checked)}
+                  className="h-4 w-4 text-emerald-600 border-slate-300 rounded"
+                />
+                <span>Aktifkan template pesan ini</span>
               </label>
-              <input
-                type="text"
-                value={formData.template_key}
-                onChange={(e) => setFormData({ ...formData, template_key: e.target.value })}
-                disabled={!!template}
-                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none disabled:bg-slate-100 disabled:cursor-not-allowed font-mono text-sm"
-                placeholder="registration_success"
-                required
-              />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">
-                Template Name *
-              </label>
-              <input
-                type="text"
-                value={formData.template_name}
-                onChange={(e) => setFormData({ ...formData, template_name: e.target.value })}
-                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
-                placeholder="Registration Success Message"
-                required
-              />
+            {/* Right: Live WhatsApp Bubble Preview */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                <MessageSquare className="h-4 w-4 text-emerald-600" />
+                Contoh Tampilan di WhatsApp
+              </div>
+              <div className="bg-[#efeae2] border border-slate-200 rounded-xl p-4 min-h-[260px] flex flex-col justify-start">
+                <div className="bg-white rounded-xl rounded-tl-none p-3.5 shadow-sm max-w-[92%] text-sm text-slate-800 whitespace-pre-wrap leading-relaxed break-words">
+                  {formatPreviewFragments(messageBody)}
+                  <div className="text-[10px] text-slate-400 text-right mt-1.5">10:30 ✓✓</div>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-3">
+                  * Data contoh di atas otomatis diganti dengan data asli siswa saat pesan dikirim.
+                </p>
+              </div>
             </div>
           </div>
+        </form>
 
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="block text-sm font-medium text-slate-700">
-                Message Body *
-              </label>
-              <VariableCheatSheet />
-            </div>
-            <textarea
-              id="message_body"
-              value={formData.message_body}
-              onChange={(e) => setFormData({ ...formData, message_body: e.target.value })}
-              rows={8}
-              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none font-mono text-sm"
-              placeholder="Hello {{nama_lengkap}}, your registration..."
-              required
-            />
-            <div className="flex items-center justify-between mt-1">
-              <p className="text-xs text-slate-500">
-                Use {'{{'} and {'}}'} for variables (e.g., {'{{nama_lengkap}}'})
-              </p>
-              <p className={`text-xs ${charCount > 1000 ? 'text-amber-600' : 'text-slate-500'}`}>
-                {charCount} characters {charCount > 1000 && '(long message)'}
-              </p>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">
-              Variables
-            </label>
-            <div className="flex gap-2 mb-3">
-              <input
-                type="text"
-                value={newVariable}
-                onChange={(e) => setNewVariable(e.target.value)}
-                onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddVariable())}
-                placeholder="nama_lengkap"
-                className="flex-1 px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none font-mono text-sm"
-              />
+            {meta?.defaultBody && (
               <button
                 type="button"
-                onClick={handleAddVariable}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors"
+                onClick={handleResetDefault}
+                disabled={saving}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-200/70 rounded-lg inline-flex items-center gap-1.5 transition-colors"
               >
-                Add
+                <RotateCcw className="h-3.5 w-3.5" />
+                Kembalikan ke Default
               </button>
-            </div>
-
-            {formData.variables.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs text-slate-600 mb-2">Click to insert into message:</p>
-                <div className="flex flex-wrap gap-2">
-                  {formData.variables.map((variable) => (
-                    <div
-                      key={variable}
-                      className="group flex items-center gap-1 px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-lg text-sm font-mono"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => handleInsertVariable(variable)}
-                        className="hover:underline"
-                      >
-                        {'{{' + variable + '}}'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveVariable(variable)}
-                        className="text-emerald-600 hover:text-emerald-800 opacity-0 group-hover:opacity-100 transition-opacity"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
             )}
           </div>
-
-          <div className="flex items-center gap-2 p-4 bg-slate-50 rounded-lg">
-            <input
-              type="checkbox"
-              id="is_active"
-              checked={formData.is_active}
-              onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
-              className="h-4 w-4 text-emerald-600 border-slate-300 rounded"
-            />
-            <label htmlFor="is_active" className="text-sm font-medium text-slate-700">
-              Active (available for sending)
-            </label>
-          </div>
-
-          <div className="pt-4 flex gap-3 border-t border-slate-200">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors"
               disabled={saving}
+              className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-100 text-sm font-medium"
             >
-              Cancel
+              Batal
             </button>
             <button
               type="submit"
+              form="template-editor-form"
               disabled={saving}
-              className="flex-1 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              className="px-5 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 text-sm font-medium inline-flex items-center gap-2 disabled:opacity-50"
             >
-              {saving && <Loader className="h-4 w-4 animate-spin" />}
-              {saving ? 'Saving...' : template ? 'Update Template' : 'Create Template'}
+              {saving ? <Loader className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
             </button>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );

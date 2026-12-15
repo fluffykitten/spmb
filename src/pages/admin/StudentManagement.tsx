@@ -9,6 +9,14 @@ import { Eye, Trash2, Filter, Download, FileSpreadsheet, CheckCircle, FileText, 
 import { exportApplicantsToExcel, exportAcceptedApplicantsToExcel } from '../../lib/excelExport';
 import { FIELD_NAMES, getFieldValue } from '../../lib/fieldConstants';
 import { isImagePath, getSignedImageUrl } from '../../lib/imageHelpers';
+import {
+  DocumentRequirement,
+  formatBytes,
+  getStudentUploadSignedUrl,
+  reviewStudentDocumentSubmission,
+  StudentDocumentSubmission,
+  fetchUserSubmissionsWithRequirements,
+} from '../../lib/studentDocuments';
 import { sendWhatsAppNotification, sendWhatsAppGroupNotification } from '../../lib/whatsappNotification';
 import { sendDocumentsAvailableNotification } from '../../lib/examNotifications';
 
@@ -192,6 +200,7 @@ export const StudentManagement: React.FC = () => {
         if (groupTemplateKey) {
           sendWhatsAppGroupNotification({
             templateKey: groupTemplateKey,
+            applicantId: data.id,
             variables: groupVars,
           }).catch(err => {
             console.error('Error sending group notification:', err);
@@ -270,15 +279,20 @@ export const StudentManagement: React.FC = () => {
     }
   };
 
-  const handleBulkExport = () => {
+  const handleBulkExport = async () => {
     const selected = applicants.filter(a => selectedApplicants.has(a.id));
-    const report = exportApplicantsToExcel(selected, 'Selected_Applicants');
+    try {
+      const report = await exportApplicantsToExcel(selected, 'Selected_Applicants');
 
-    const qualityMessage = report.missingEmail > 0 || report.missingPhone > 0 || report.missingParentPhone > 0
-      ? `\n\nPerhatian: ${report.missingEmail} data tanpa email, ${report.missingPhone} tanpa HP siswa, ${report.missingParentPhone} tanpa HP orang tua.`
-      : '\n\nSemua data lengkap.';
+      const qualityMessage = report.missingEmail > 0 || report.missingPhone > 0 || report.missingParentPhone > 0
+        ? `\n\nPerhatian: ${report.missingEmail} data tanpa email, ${report.missingPhone} tanpa HP siswa, ${report.missingParentPhone} tanpa HP orang tua.`
+        : '\n\nSemua data lengkap.';
 
-    alert(`Export ${selected.length} pendaftar selesai.${qualityMessage}`);
+      alert(`Export ${selected.length} pendaftar selesai.${qualityMessage}`);
+    } catch (error) {
+      console.error('Error bulk exporting:', error);
+      alert('Gagal export data ke Excel.');
+    }
   };
 
   const handleSelectAll = () => {
@@ -773,6 +787,62 @@ const StudentDetailModal: React.FC<StudentDetailModalProps> = ({ applicant, onCl
   const [commentSaved, setCommentSaved] = useState(false);
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
   const [loadingImages, setLoadingImages] = useState(true);
+  const [docItems, setDocItems] = useState<
+    Array<{ requirement: DocumentRequirement; submission: StudentDocumentSubmission | null }>
+  >([]);
+  const [loadingDocs, setLoadingDocs] = useState(true);
+  const [docBusyId, setDocBusyId] = useState<string | null>(null);
+  const [revisionDocId, setRevisionDocId] = useState<string | null>(null);
+  const [revisionNoteInput, setRevisionNoteInput] = useState('');
+
+  const loadStudentDocs = async () => {
+    try {
+      setLoadingDocs(true);
+      const rows = await fetchUserSubmissionsWithRequirements(applicant.user_id);
+      setDocItems(rows);
+    } catch (err) {
+      console.error('Error loading student documents:', err);
+    } finally {
+      setLoadingDocs(false);
+    }
+  };
+
+  useEffect(() => {
+    loadStudentDocs();
+  }, [applicant.user_id]);
+
+  const handleReviewDoc = async (
+    submission: StudentDocumentSubmission,
+    requirementName: string,
+    status: 'approved' | 'revision_requested',
+    notes?: string,
+  ) => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    try {
+      setDocBusyId(submission.id);
+      const dd = applicant.dynamic_data || {};
+      const phone = getFieldValue(dd, FIELD_NAMES.NO_TELEPON);
+      const studentName = getFieldValue(dd, FIELD_NAMES.NAMA_LENGKAP);
+      await reviewStudentDocumentSubmission({
+        submissionId: submission.id,
+        reviewerUserId: user.id,
+        status,
+        adminNotes: notes,
+        applicantId: applicant.id,
+        notifyStudentPhone: phone || undefined,
+        studentName: studentName || applicant.profiles?.full_name || 'Calon Siswa',
+        documentName: requirementName,
+      });
+      setRevisionDocId(null);
+      setRevisionNoteInput('');
+      await loadStudentDocs();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Gagal memperbarui status berkas');
+    } finally {
+      setDocBusyId(null);
+    }
+  };
 
   useEffect(() => {
     const loadImageUrls = async () => {
@@ -917,6 +987,137 @@ const StudentDetailModal: React.FC<StudentDetailModalProps> = ({ applicant, onCl
             </div>
 
             <div className="mt-6 pt-6 border-t border-slate-200">
+              <h4 className="text-sm font-semibold text-slate-800 mb-3">
+                Berkas Persyaratan Siswa
+              </h4>
+              {loadingDocs ? (
+                <p className="text-xs text-slate-500">Memuat berkas persyaratan...</p>
+              ) : docItems.length === 0 ? (
+                <p className="text-xs text-slate-500">Belum ada syarat berkas.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {docItems.map(({ requirement, submission }) => (
+                    <div
+                      key={requirement.id}
+                      className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-slate-900">
+                              {requirement.name}
+                            </span>
+                            <span
+                              className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
+                                !submission
+                                  ? 'bg-slate-200 text-slate-600'
+                                  : submission.status === 'approved'
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : submission.status === 'revision_requested'
+                                      ? 'bg-red-100 text-red-700'
+                                      : 'bg-amber-100 text-amber-700'
+                              }`}
+                            >
+                              {!submission
+                                ? 'Belum Diunggah'
+                                : submission.status === 'approved'
+                                  ? 'Disetujui'
+                                  : submission.status === 'revision_requested'
+                                    ? 'Perlu Upload Ulang'
+                                    : 'Menunggu Verifikasi'}
+                            </span>
+                          </div>
+                          {submission && (
+                            <p className="text-xs text-slate-500 truncate mt-0.5">
+                              {submission.file_name} ({formatBytes(submission.file_size)})
+                            </p>
+                          )}
+                          {submission?.admin_notes && (
+                            <p className="text-xs text-red-700 mt-1">
+                              Catatan: {submission.admin_notes}
+                            </p>
+                          )}
+                        </div>
+
+                        {submission && (
+                          <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const url = await getStudentUploadSignedUrl(submission.file_path, 3600);
+                                if (url) window.open(url, '_blank', 'noopener,noreferrer');
+                              }}
+                              className="px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-100"
+                            >
+                              Preview
+                            </button>
+                            {submission.status !== 'approved' && (
+                              <button
+                                type="button"
+                                disabled={docBusyId === submission.id}
+                                onClick={() =>
+                                  handleReviewDoc(submission, requirement.name, 'approved')
+                                }
+                                className="px-2.5 py-1 text-xs font-medium bg-emerald-600 text-white rounded hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                Setujui
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={docBusyId === submission.id}
+                              onClick={() => {
+                                setRevisionDocId(submission.id);
+                                setRevisionNoteInput(submission.admin_notes || '');
+                              }}
+                              className="px-2.5 py-1 text-xs font-medium bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-50"
+                            >
+                              Minta Revisi
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {submission && revisionDocId === submission.id && (
+                        <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={revisionNoteInput}
+                            onChange={(e) => setRevisionNoteInput(e.target.value)}
+                            placeholder="Alasan upload ulang..."
+                            className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={!revisionNoteInput.trim() || docBusyId === submission.id}
+                            onClick={() =>
+                              handleReviewDoc(
+                                submission,
+                                requirement.name,
+                                'revision_requested',
+                                revisionNoteInput.trim(),
+                              )
+                            }
+                            className="px-3 py-1.5 text-xs font-medium bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-50"
+                          >
+                            Kirim
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRevisionDocId(null)}
+                            className="px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-200 rounded"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6 pt-6 border-t border-slate-200">
               <label className="text-sm font-medium text-slate-700 block mb-2">
                 Ubah Status
               </label>
@@ -1011,20 +1212,18 @@ interface ExportDialogProps {
 const ExportDialog: React.FC<ExportDialogProps> = ({ applicants, onClose }) => {
   const [exporting, setExporting] = useState(false);
 
-  const handleExportAll = () => {
+  const handleExportAll = async () => {
     setExporting(true);
     try {
-      const report = exportApplicantsToExcel(applicants, 'Semua_Pendaftar');
+      const report = await exportApplicantsToExcel(applicants, 'Semua_Pendaftar');
 
       const qualityMessage = report.missingEmail > 0 || report.missingPhone > 0 || report.missingParentPhone > 0
-        ? `Perhatian: ${report.missingEmail} data tanpa email, ${report.missingPhone} tanpa HP siswa, ${report.missingParentPhone} tanpa HP orang tua. Periksa console untuk detail.`
+        ? `Perhatian: ${report.missingEmail} data tanpa email, ${report.missingPhone} tanpa HP siswa, ${report.missingParentPhone} tanpa HP orang tua.`
         : 'Semua data lengkap!';
 
-      setTimeout(() => {
-        setExporting(false);
-        alert(`Export selesai! ${applicants.length} data berhasil di-export.\n\n${qualityMessage}`);
-        onClose();
-      }, 1000);
+      setExporting(false);
+      alert(`Export selesai! ${applicants.length} data berhasil di-export.\n\n${qualityMessage}`);
+      onClose();
     } catch (error) {
       console.error('Error exporting:', error);
       alert('Gagal export data');
@@ -1032,21 +1231,19 @@ const ExportDialog: React.FC<ExportDialogProps> = ({ applicants, onClose }) => {
     }
   };
 
-  const handleExportAccepted = () => {
+  const handleExportAccepted = async () => {
     setExporting(true);
     try {
-      const report = exportAcceptedApplicantsToExcel(applicants);
+      const report = await exportAcceptedApplicantsToExcel(applicants);
       const acceptedCount = applicants.filter(a => a.status === 'approved' || a.status === 'accepted').length;
 
       const qualityMessage = report.missingEmail > 0 || report.missingPhone > 0 || report.missingParentPhone > 0
-        ? `Perhatian: ${report.missingEmail} data tanpa email, ${report.missingPhone} tanpa HP siswa, ${report.missingParentPhone} tanpa HP orang tua. Periksa console untuk detail.`
+        ? `Perhatian: ${report.missingEmail} data tanpa email, ${report.missingPhone} tanpa HP siswa, ${report.missingParentPhone} tanpa HP orang tua.`
         : 'Semua data lengkap!';
 
-      setTimeout(() => {
-        setExporting(false);
-        alert(`Export selesai! ${acceptedCount} data diterima berhasil di-export.\n\n${qualityMessage}`);
-        onClose();
-      }, 1000);
+      setExporting(false);
+      alert(`Export selesai! ${acceptedCount} data diterima berhasil di-export.\n\n${qualityMessage}`);
+      onClose();
     } catch (error) {
       console.error('Error exporting:', error);
       alert('Gagal export data');
@@ -1054,22 +1251,20 @@ const ExportDialog: React.FC<ExportDialogProps> = ({ applicants, onClose }) => {
     }
   };
 
-  const handleExportByStatus = (status: string) => {
+  const handleExportByStatus = async (status: string) => {
     setExporting(true);
     try {
       const filtered = applicants.filter(a => a.status === status);
       const statusLabel = status.charAt(0).toUpperCase() + status.slice(1);
-      const report = exportApplicantsToExcel(filtered, `Pendaftar_${statusLabel}`);
+      const report = await exportApplicantsToExcel(filtered, `Pendaftar_${statusLabel}`);
 
       const qualityMessage = report.missingEmail > 0 || report.missingPhone > 0 || report.missingParentPhone > 0
-        ? `Perhatian: ${report.missingEmail} data tanpa email, ${report.missingPhone} tanpa HP siswa, ${report.missingParentPhone} tanpa HP orang tua. Periksa console untuk detail.`
+        ? `Perhatian: ${report.missingEmail} data tanpa email, ${report.missingPhone} tanpa HP siswa, ${report.missingParentPhone} tanpa HP orang tua.`
         : 'Semua data lengkap!';
 
-      setTimeout(() => {
-        setExporting(false);
-        alert(`Export selesai! ${filtered.length} data status ${statusLabel} berhasil di-export.\n\n${qualityMessage}`);
-        onClose();
-      }, 1000);
+      setExporting(false);
+      alert(`Export selesai! ${filtered.length} data status ${statusLabel} berhasil di-export.\n\n${qualityMessage}`);
+      onClose();
     } catch (error) {
       console.error('Error exporting:', error);
       alert('Gagal export data');

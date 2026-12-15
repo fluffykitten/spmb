@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Edit2, Trash2, Calendar, DollarSign, Users, CheckCircle, XCircle, RefreshCw, CreditCard, AlertCircle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { formatBatchDate, getBatchScheduleState } from '../../lib/batchHelpers';
 import { formatCurrency } from '../../components/shared/PaymentComponents';
 import { ConfirmDialog } from '../../components/shared/ConfirmDialog';
 import { useAcademicYear } from '../../contexts/AcademicYearContext';
@@ -36,6 +37,11 @@ export const RegistrationBatchManagement: React.FC = () => {
   const [showForm, setShowForm] = useState(false);
   const [editingBatch, setEditingBatch] = useState<RegistrationBatch | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [batchActionConfirm, setBatchActionConfirm] = useState<{
+    type: 'backfill' | 'sync';
+    batchId: string;
+    batchName: string;
+  } | null>(null);
   const [applicantCounts, setApplicantCounts] = useState<Record<string, number>>({});
   const [batchStats, setBatchStats] = useState<Record<string, any>>({});
   const [processingBatch, setProcessingBatch] = useState<string | null>(null);
@@ -74,36 +80,35 @@ export const RegistrationBatchManagement: React.FC = () => {
 
       setBatches(batchData || []);
 
-      const { data: countData } = await supabase
-        .from('applicants')
-        .select('registration_batch_id')
-        .not('registration_batch_id', 'is', null);
-
-      const counts: Record<string, number> = {};
-      countData?.forEach((item) => {
-        if (item.registration_batch_id) {
-          counts[item.registration_batch_id] = (counts[item.registration_batch_id] || 0) + 1;
-        }
-      });
-
-      setApplicantCounts(counts);
-
-      // Fetch statistics for each batch
       if (batchData && batchData.length > 0) {
-        const stats: Record<string, any> = {};
-        for (const batch of batchData) {
-          try {
-            const { data: statData, error: statError } = await supabase.rpc('admin_get_batch_statistics', {
-              p_batch_id: batch.id
-            });
-            if (!statError && statData) {
-              stats[batch.id] = statData;
+        const statsEntries = await Promise.all(
+          batchData.map(async (batch) => {
+            try {
+              const { data: statData, error: statError } = await supabase.rpc(
+                'admin_get_batch_statistics',
+                { p_batch_id: batch.id },
+              );
+              return [!statError && statData ? batch.id : batch.id, !statError && statData ? statData : null] as const;
+            } catch (err) {
+              console.error(`Error fetching stats for batch ${batch.id}:`, err);
+              return [batch.id, null] as const;
             }
-          } catch (err) {
-            console.error(`Error fetching stats for batch ${batch.id}:`, err);
+          }),
+        );
+
+        const stats: Record<string, any> = {};
+        const counts: Record<string, number> = {};
+        for (const [id, statData] of statsEntries) {
+          if (statData) {
+            stats[id] = statData;
+            counts[id] = Number(statData.total_applicants || 0);
           }
         }
         setBatchStats(stats);
+        setApplicantCounts(counts);
+      } else {
+        setBatchStats({});
+        setApplicantCounts({});
       }
     } catch (error) {
       console.error('Error fetching batches:', error);
@@ -170,7 +175,7 @@ export const RegistrationBatchManagement: React.FC = () => {
       } else {
         const insertData = {
           ...dataToSubmit,
-          academic_year_id: activeYear?.id || selectedYearId || null,
+          academic_year_id: selectedYearId || activeYear?.id || null,
         };
         const { error } = await supabase
           .from('registration_batches')
@@ -180,10 +185,19 @@ export const RegistrationBatchManagement: React.FC = () => {
       }
 
       await fetchBatches();
+      setActionResult({
+        type: 'success',
+        message: editingBatch
+          ? `Gelombang "${dataToSubmit.name}" berhasil diperbarui.`
+          : `Gelombang "${dataToSubmit.name}" berhasil ditambahkan.`,
+      });
       resetForm();
     } catch (error: any) {
       console.error('Error saving batch:', error);
-      alert(error.message || 'Gagal menyimpan data gelombang pendaftaran');
+      setActionResult({
+        type: 'error',
+        message: error.message || 'Gagal menyimpan data gelombang pendaftaran',
+      });
     }
   };
 
@@ -192,8 +206,8 @@ export const RegistrationBatchManagement: React.FC = () => {
     setFormData({
       name: batch.name,
       description: batch.description || '',
-      start_date: batch.start_date,
-      end_date: batch.end_date,
+      start_date: batch.start_date || '',
+      end_date: batch.end_date || '',
       entrance_fee_amount: batch.entrance_fee_amount.toString(),
       administration_fee_amount: batch.administration_fee_amount.toString(),
       is_active: batch.is_active,
@@ -212,10 +226,15 @@ export const RegistrationBatchManagement: React.FC = () => {
       if (error) throw error;
 
       await fetchBatches();
+      setActionResult({ type: 'success', message: 'Gelombang pendaftaran berhasil dihapus.' });
       setDeleteConfirm(null);
     } catch (error: any) {
       console.error('Error deleting batch:', error);
-      alert(error.message || 'Gagal menghapus gelombang pendaftaran');
+      setDeleteConfirm(null);
+      setActionResult({
+        type: 'error',
+        message: error.message || 'Gagal menghapus gelombang pendaftaran',
+      });
     }
   };
 
@@ -231,7 +250,10 @@ export const RegistrationBatchManagement: React.FC = () => {
       await fetchBatches();
     } catch (error: any) {
       console.error('Error toggling batch status:', error);
-      alert(error.message || 'Gagal mengubah status gelombang');
+      setActionResult({
+        type: 'error',
+        message: error.message || 'Gagal mengubah status gelombang',
+      });
     }
   };
 
@@ -252,11 +274,8 @@ export const RegistrationBatchManagement: React.FC = () => {
   };
 
   const handleBackfillBatch = async (batchId: string) => {
-    if (!confirm('Ini akan menetapkan gelombang ini ke semua siswa yang mendaftar dalam rentang tanggal gelombang ini. Lanjutkan?')) {
-      return;
-    }
-
     try {
+      setBatchActionConfirm(null);
       setProcessingBatch(batchId);
       setActionResult(null);
 
@@ -291,11 +310,8 @@ export const RegistrationBatchManagement: React.FC = () => {
   };
 
   const handleSyncPayments = async (batchId: string) => {
-    if (!confirm('Ini akan membuat catatan pembayaran untuk semua siswa di gelombang ini yang belum memiliki catatan pembayaran. Lanjutkan?')) {
-      return;
-    }
-
     try {
+      setBatchActionConfirm(null);
       setProcessingBatch(batchId);
       setActionResult(null);
 
@@ -540,11 +556,13 @@ export const RegistrationBatchManagement: React.FC = () => {
             </button>
           </div>
         ) : (
-          batches.map((batch) => (
+          batches.map((batch) => {
+            const scheduleState = getBatchScheduleState(batch.start_date, batch.end_date);
+            return (
             <div key={batch.id} className={`bg-white rounded-xl border-2 p-6 ${batch.is_active ? 'border-blue-200' : 'border-slate-200'}`}>
               <div className="flex items-start justify-between mb-4">
                 <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
                     <h3 className="text-lg font-bold text-slate-900">{batch.name}</h3>
                     {batch.is_active ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-100 text-emerald-700 text-xs font-medium rounded-lg">
@@ -555,6 +573,21 @@ export const RegistrationBatchManagement: React.FC = () => {
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 text-slate-600 text-xs font-medium rounded-lg">
                         <XCircle className="h-3 w-3" />
                         Tidak Aktif
+                      </span>
+                    )}
+                    {scheduleState === 'ongoing' && (
+                      <span className="px-2.5 py-1 bg-blue-50 text-blue-700 text-xs font-medium rounded-lg">
+                        Sedang Berlangsung
+                      </span>
+                    )}
+                    {scheduleState === 'upcoming' && (
+                      <span className="px-2.5 py-1 bg-amber-50 text-amber-700 text-xs font-medium rounded-lg">
+                        Akan Datang
+                      </span>
+                    )}
+                    {scheduleState === 'ended' && (
+                      <span className="px-2.5 py-1 bg-slate-100 text-slate-500 text-xs font-medium rounded-lg">
+                        Periode Berakhir
                       </span>
                     )}
                   </div>
@@ -597,10 +630,8 @@ export const RegistrationBatchManagement: React.FC = () => {
                     <Calendar className="h-4 w-4 text-slate-600" />
                     <span className="text-xs font-medium text-slate-600">Periode</span>
                   </div>
-                  <p className="text-sm font-semibold text-slate-900">
-                    {new Date(batch.start_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    {' - '}
-                    {new Date(batch.end_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  <p className="text-sm font-semibold text-slate-900 tabular-nums">
+                    {formatBatchDate(batch.start_date)} - {formatBatchDate(batch.end_date)}
                   </p>
                 </div>
 
@@ -680,7 +711,13 @@ export const RegistrationBatchManagement: React.FC = () => {
                   <div className="flex gap-2">
                     {batchStats[batch.id].unassigned_in_date_range > 0 && (
                       <button
-                        onClick={() => handleBackfillBatch(batch.id)}
+                        onClick={() =>
+                          setBatchActionConfirm({
+                            type: 'backfill',
+                            batchId: batch.id,
+                            batchName: batch.name,
+                          })
+                        }
                         disabled={processingBatch === batch.id}
                         className="flex-1 flex items-center justify-center gap-2 bg-amber-600 text-white px-4 py-2.5 rounded-lg hover:bg-amber-700 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                       >
@@ -700,7 +737,13 @@ export const RegistrationBatchManagement: React.FC = () => {
 
                     {(batchStats[batch.id].without_payment_records > 0 || batchStats[batch.id].unassigned_in_date_range > 0) && (
                       <button
-                        onClick={() => handleSyncPayments(batch.id)}
+                        onClick={() =>
+                          setBatchActionConfirm({
+                            type: 'sync',
+                            batchId: batch.id,
+                            batchName: batch.name,
+                          })
+                        }
                         disabled={processingBatch === batch.id}
                         className="flex-1 flex items-center justify-center gap-2 bg-blue-600 text-white px-4 py-2.5 rounded-lg hover:bg-blue-700 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                       >
@@ -721,7 +764,8 @@ export const RegistrationBatchManagement: React.FC = () => {
                 </div>
               )}
             </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -735,6 +779,30 @@ export const RegistrationBatchManagement: React.FC = () => {
           onConfirm={() => handleDelete(deleteConfirm)}
           onClose={() => setDeleteConfirm(null)}
           variant="danger"
+        />
+      )}
+
+      {batchActionConfirm && (
+        <ConfirmDialog
+          isOpen={!!batchActionConfirm}
+          title={
+            batchActionConfirm.type === 'backfill'
+              ? `Tetapkan Siswa ke ${batchActionConfirm.batchName}`
+              : `Inisialisasi Pembayaran ${batchActionConfirm.batchName}`
+          }
+          message={
+            batchActionConfirm.type === 'backfill'
+              ? 'Semua siswa tanpa gelombang pada tahun pelajaran dan rentang tanggal gelombang ini akan ditetapkan ke gelombang ini. Lanjutkan?'
+              : 'Sistem akan membuatkan catatan pembayaran yang belum ada untuk seluruh siswa di gelombang ini. Lanjutkan?'
+          }
+          confirmText="Lanjutkan"
+          cancelText="Batal"
+          onConfirm={() =>
+            batchActionConfirm.type === 'backfill'
+              ? handleBackfillBatch(batchActionConfirm.batchId)
+              : handleSyncPayments(batchActionConfirm.batchId)
+          }
+          onClose={() => setBatchActionConfirm(null)}
         />
       )}
     </div>

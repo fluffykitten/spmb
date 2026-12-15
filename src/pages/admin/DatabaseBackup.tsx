@@ -1,18 +1,23 @@
 import { useState } from 'react';
-import { Database, Plus, History, RefreshCw } from 'lucide-react';
+import { Database, Plus, History, RefreshCw, Cloud } from 'lucide-react';
 import BackupCreator from '../../components/admin/BackupCreator';
 import BackupHistory from '../../components/admin/BackupHistory';
 import RestoreWizard from '../../components/admin/RestoreWizard';
+import GoogleDriveSettings from '../../components/admin/GoogleDriveSettings';
 
-type TabType = 'create' | 'history' | 'restore';
+type TabType = 'create' | 'history' | 'restore' | 'gdrive';
 
 export default function DatabaseBackup() {
-  const [activeTab, setActiveTab] = useState<TabType>('create');
+  const [activeTab, setActiveTab] = useState<TabType>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('state') === 'gdrive_oauth' ? 'gdrive' : 'create';
+  });
 
   const tabs: { id: TabType; label: string; icon: any }[] = [
     { id: 'create', label: 'Create Backup', icon: Plus },
     { id: 'history', label: 'Backup History', icon: History },
     { id: 'restore', label: 'Restore Backup', icon: RefreshCw },
+    { id: 'gdrive', label: 'Google Drive', icon: Cloud },
   ];
 
   return (
@@ -23,7 +28,7 @@ export default function DatabaseBackup() {
             <div>
               <h1 className="text-2xl font-bold text-gray-900">Database Backup & Restore</h1>
               <p className="text-sm text-gray-600 mt-1">
-                Create, manage, and restore database backups
+                Create, manage, sync to Google Drive, and restore database backups
               </p>
             </div>
           </div>
@@ -31,7 +36,7 @@ export default function DatabaseBackup() {
 
         <div className="bg-white rounded-lg shadow-sm border border-gray-200">
           <div className="border-b border-gray-200">
-            <nav className="flex -mb-px">
+            <nav className="flex flex-wrap -mb-px">
               {tabs.map((tab) => {
                 const Icon = tab.icon;
                 return (
@@ -59,6 +64,7 @@ export default function DatabaseBackup() {
             {activeTab === 'create' && <BackupCreator />}
             {activeTab === 'history' && <BackupHistory />}
             {activeTab === 'restore' && <RestoreWizard />}
+            {activeTab === 'gdrive' && <GoogleDriveSettings />}
           </div>
         </div>
 

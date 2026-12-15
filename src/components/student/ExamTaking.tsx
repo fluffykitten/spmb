@@ -49,6 +49,15 @@ interface ExamTakingProps {
   onCancel: () => void;
 }
 
+function isEssayAnswered(html?: string | null): boolean {
+  if (!html) return false;
+  const plain = html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .trim();
+  return plain.length > 0;
+}
+
 export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tokenId, onComplete, onCancel }) => {
   const [exam, setExam] = useState<Exam | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -56,9 +65,15 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [attemptId, setAttemptId] = useState<string | null>(null);
+  const [resumedAttempt, setResumedAttempt] = useState<{ id: string; started_at: string } | null>(null);
   const [timeRemaining, setTimeRemaining] = useState(0);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [showSubmitModal, setShowSubmitModal] = useState<{ open: boolean; unanswered: number }>({
+    open: false,
+    unanswered: 0,
+  });
   const [, setIsFullscreen] = useState(false);
   const [showInstructions, setShowInstructions] = useState(true);
   const [proctoringWarnings, setProctoringWarnings] = useState(0);
@@ -66,7 +81,11 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const autoSaveRef = useRef<NodeJS.Timeout | null>(null);
+  const debounceSaveRef = useRef<NodeJS.Timeout | null>(null);
   const lastSaveRef = useRef<Date>(new Date());
+  const deadlineMsRef = useRef<number>(0);
+  const submittingRef = useRef(false);
+  const startingRef = useRef(false);
   const examRef = useRef<Exam | null>(null);
   const attemptIdRef = useRef<string | null>(null);
   const answersRef = useRef<Record<string, Answer>>({});
@@ -100,8 +119,19 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
       if (autoSaveRef.current) clearInterval(autoSaveRef.current);
+      if (debounceSaveRef.current) clearTimeout(debounceSaveRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (showInstructions || isCompletingExamRef.current) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [showInstructions]);
 
   useEffect(() => {
     if (!exam?.enable_proctoring) {
@@ -184,7 +214,50 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
         setOptions(optionsByQuestion);
       }
 
-      setTimeRemaining(examData.duration_minutes * 60);
+      // Check if an in_progress attempt already exists to support seamless resume
+      const { data: existingInProgress } = await supabase
+        .from('exam_attempts')
+        .select('id, started_at, time_remaining_seconds')
+        .eq('exam_id', examId)
+        .eq('applicant_id', applicantId)
+        .eq('status', 'in_progress')
+        .order('started_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (existingInProgress) {
+        const startedMs = new Date(existingInProgress.started_at).getTime();
+        const deadlineMs = startedMs + examData.duration_minutes * 60_000;
+        const remaining = Math.max(0, Math.floor((deadlineMs - Date.now()) / 1000));
+
+        deadlineMsRef.current = deadlineMs;
+        attemptIdRef.current = existingInProgress.id;
+        timeRemainingRef.current = remaining;
+        setResumedAttempt({ id: existingInProgress.id, started_at: existingInProgress.started_at });
+        setAttemptId(existingInProgress.id);
+        setTimeRemaining(remaining);
+
+        const { data: savedAnswers } = await supabase
+          .from('exam_answers')
+          .select('question_id, selected_option_id, essay_answer, is_flagged')
+          .eq('attempt_id', existingInProgress.id);
+
+        if (savedAnswers && savedAnswers.length > 0) {
+          const restored: Record<string, Answer> = {};
+          for (const a of savedAnswers) {
+            restored[a.question_id] = {
+              question_id: a.question_id,
+              selected_option_id: a.selected_option_id || undefined,
+              essay_answer: a.essay_answer || undefined,
+              is_flagged: Boolean(a.is_flagged),
+            };
+          }
+          answersRef.current = restored;
+          setAnswers(restored);
+        }
+      } else {
+        setTimeRemaining(examData.duration_minutes * 60);
+      }
     } catch (error) {
       console.error('Error loading exam:', error);
       alert('Gagal memuat data ujian');
@@ -194,8 +267,44 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
     }
   };
 
+  const startTimers = () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    if (autoSaveRef.current) clearInterval(autoSaveRef.current);
+
+    timerRef.current = setInterval(() => {
+      const remaining = Math.max(0, Math.floor((deadlineMsRef.current - Date.now()) / 1000));
+      timeRemainingRef.current = remaining;
+      setTimeRemaining(remaining);
+      if (remaining <= 0 && !submittingRef.current) {
+        executeSubmitExam(true);
+      }
+    }, 1000);
+
+    autoSaveRef.current = setInterval(() => {
+      autoSaveAnswers();
+    }, 30000);
+  };
+
   const startExam = async () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
     try {
+      if (resumedAttempt) {
+        if (exam?.require_fullscreen) {
+          requestFullscreen();
+        }
+        setShowInstructions(false);
+        const remainingNow = Math.max(0, Math.floor((deadlineMsRef.current - Date.now()) / 1000));
+        timeRemainingRef.current = remainingNow;
+        setTimeRemaining(remainingNow);
+        if (remainingNow <= 0) {
+          await executeSubmitExam(true);
+          return;
+        }
+        startTimers();
+        return;
+      }
+
       console.log('Starting exam with token_id:', tokenId);
 
       const { count: existingAttemptsCount } = await supabase
@@ -216,7 +325,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
           time_remaining_seconds: initialDuration,
           ip_address: null,
           user_agent: navigator.userAgent,
-          token_id: tokenId
+          token_id: tokenId || null
         })
         .select()
         .single();
@@ -226,6 +335,8 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
         throw attemptError;
       }
       console.log('Exam attempt created:', attemptData.id);
+      const startedMs = attemptData.started_at ? new Date(attemptData.started_at).getTime() : Date.now();
+      deadlineMsRef.current = startedMs + initialDuration * 1000;
       attemptIdRef.current = attemptData.id;
       timeRemainingRef.current = initialDuration;
       setAttemptId(attemptData.id);
@@ -235,24 +346,13 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
       }
 
       setShowInstructions(false);
-
-      timerRef.current = setInterval(() => {
-        setTimeRemaining(prev => {
-          if (prev <= 1) {
-            handleSubmitExam(true);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-
-      autoSaveRef.current = setInterval(() => {
-        autoSaveAnswers();
-      }, 30000);
+      startTimers();
     } catch (error) {
       console.error('Error starting exam:', error);
       alert('Gagal memulai ujian');
       onCancel();
+    } finally {
+      startingRef.current = false;
     }
   };
 
@@ -262,7 +362,6 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
 
     const now = new Date();
     if (!force && now.getTime() - lastSaveRef.current.getTime() < 15000) {
-      console.log('Skipping auto-save (too soon since last save)');
       return;
     }
 
@@ -275,9 +374,8 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
         is_flagged: answer.is_flagged
       }));
 
-      console.log('Saving answers:', answersToSave.length, 'questions');
-
       if (answersToSave.length > 0) {
+        setSaveStatus('saving');
         const { error } = await supabase
           .from('exam_answers')
           .upsert(answersToSave, {
@@ -286,6 +384,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
 
         if (error) {
           console.error('Error saving answers:', error);
+          setSaveStatus('error');
           throw error;
         }
 
@@ -295,81 +394,62 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
           .eq('id', activeAttemptId);
 
         lastSaveRef.current = now;
-        console.log('Successfully saved', answersToSave.length, 'answers at', now.toLocaleTimeString());
-      } else {
-        console.log('No answers to save');
+        setSaveStatus('saved');
       }
     } catch (error) {
       console.error('Error auto-saving:', error);
+      setSaveStatus('error');
       throw error;
     }
   };
 
-  const handleSubmitExam = async (isTimeout = false) => {
+  const handleSubmitExam = (isTimeout = false) => {
+    if (submittingRef.current) return;
     const activeAttemptId = attemptIdRef.current;
     if (!activeAttemptId) {
       console.error('No attempt ID found');
       return;
     }
 
-    const currentAnswers = answersRef.current;
-    console.log('=== STARTING EXAM SUBMISSION ===');
-    console.log('Attempt ID:', activeAttemptId);
-    console.log('Is Timeout:', isTimeout);
-    console.log('Total answers:', Object.keys(currentAnswers).length);
-
     if (!isTimeout) {
-      const unanswered = questions.filter(q => !currentAnswers[q.id] ||
-        (q.question_type !== 'essay' && !currentAnswers[q.id].selected_option_id) ||
-        (q.question_type === 'essay' && !currentAnswers[q.id].essay_answer?.trim())
-      ).length;
+      const currentAnswers = answersRef.current;
+      const unanswered = questions.filter((q) => {
+        const a = currentAnswers[q.id];
+        if (!a) return true;
+        if (q.question_type === 'essay') return !isEssayAnswered(a.essay_answer);
+        return !a.selected_option_id;
+      }).length;
 
-      console.log('Unanswered questions:', unanswered);
-
-      console.log('[Proctoring] Disabling listeners before confirm dialog to prevent false warnings');
-      isCompletingExamRef.current = true;
-      removeProctoringListeners();
-
-      let confirmed = false;
-      if (unanswered > 0) {
-        confirmed = confirm(`Masih ada ${unanswered} soal yang belum dijawab. Yakin ingin submit?`);
-      } else {
-        confirmed = confirm('Yakin ingin submit ujian? Anda tidak dapat mengubah jawaban setelah submit.');
-      }
-
-      if (!confirmed) {
-        console.log('[Proctoring] User cancelled submit, re-enabling listeners');
-        isCompletingExamRef.current = false;
-        setupProctoringListeners();
-        if (exam?.require_fullscreen) {
-          requestFullscreen();
-        }
-        return;
-      }
-    } else {
-      isCompletingExamRef.current = true;
-      removeProctoringListeners();
+      setShowSubmitModal({ open: true, unanswered });
+      return;
     }
 
+    executeSubmitExam(true);
+  };
+
+  const executeSubmitExam = async (isTimeout = false) => {
+    if (submittingRef.current) return;
+    const activeAttemptId = attemptIdRef.current;
+    if (!activeAttemptId) return;
+
+    submittingRef.current = true;
+    setShowSubmitModal({ open: false, unanswered: 0 });
+    isCompletingExamRef.current = true;
+    removeProctoringListeners();
     setSubmitting(true);
 
     try {
-      console.log('Stopping timers...');
       if (timerRef.current) clearInterval(timerRef.current);
       if (autoSaveRef.current) clearInterval(autoSaveRef.current);
-
-      console.log('=== SAVING ALL ANSWERS BEFORE SUBMIT ===');
-      console.log('Force saving', Object.keys(answers).length, 'answers before submission...');
+      if (debounceSaveRef.current) clearTimeout(debounceSaveRef.current);
 
       try {
         await autoSaveAnswers(true);
-        console.log('All answers saved successfully before submit');
       } catch (saveError) {
         console.error('Failed to save answers before submit:', saveError);
         throw new Error('Gagal menyimpan jawaban sebelum submit. Silakan coba lagi.');
       }
 
-      console.log('Updating attempt status to completed...');
       const { error: updateError } = await supabase
         .from('exam_attempts')
         .update({
@@ -384,7 +464,6 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
         throw updateError;
       }
 
-      console.log('Calculating exam result...');
       const { error: calcError } = await supabase.rpc('calculate_exam_result', { p_attempt_id: activeAttemptId });
 
       if (calcError) {
@@ -392,12 +471,8 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
         throw calcError;
       }
 
-      console.log('=== EXAM SUBMISSION COMPLETED ===');
-
       sendExamSubmittedNotification(activeAttemptId).then(result => {
-        if (result.success) {
-          console.log('WhatsApp notification sent successfully');
-        } else {
+        if (!result.success) {
           console.warn('WhatsApp notification failed:', result.error);
         }
       }).catch(err => {
@@ -414,8 +489,10 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
       console.error('Error submitting exam:', error);
       const errorMessage = error instanceof Error ? error.message : 'Gagal submit ujian. Silakan coba lagi.';
       alert(errorMessage);
+      submittingRef.current = false;
       isCompletingExamRef.current = false;
       setupProctoringListeners();
+      startTimers();
       setSubmitting(false);
     }
   };
@@ -546,27 +623,44 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
     }
   };
 
+  const scheduleDebouncedSave = () => {
+    if (debounceSaveRef.current) clearTimeout(debounceSaveRef.current);
+    debounceSaveRef.current = setTimeout(() => {
+      autoSaveAnswers(true).catch(() => {});
+    }, 1500);
+  };
+
   const handleAnswerChange = (questionId: string, optionId?: string, essayText?: string) => {
-    setAnswers(prev => ({
-      ...prev,
-      [questionId]: {
-        question_id: questionId,
-        selected_option_id: optionId,
-        essay_answer: essayText,
-        is_flagged: prev[questionId]?.is_flagged || false
-      }
-    }));
+    setAnswers((prev) => {
+      const next = {
+        ...prev,
+        [questionId]: {
+          question_id: questionId,
+          selected_option_id: optionId,
+          essay_answer: essayText,
+          is_flagged: prev[questionId]?.is_flagged || false,
+        },
+      };
+      answersRef.current = next;
+      return next;
+    });
+    scheduleDebouncedSave();
   };
 
   const handleToggleFlag = (questionId: string) => {
-    setAnswers(prev => ({
-      ...prev,
-      [questionId]: {
-        ...prev[questionId],
-        question_id: questionId,
-        is_flagged: !prev[questionId]?.is_flagged
-      }
-    }));
+    setAnswers((prev) => {
+      const next = {
+        ...prev,
+        [questionId]: {
+          ...prev[questionId],
+          question_id: questionId,
+          is_flagged: !prev[questionId]?.is_flagged,
+        },
+      };
+      answersRef.current = next;
+      return next;
+    });
+    scheduleDebouncedSave();
   };
 
   const formatTime = (seconds: number) => {
@@ -696,11 +790,21 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
               </div>
             )}
 
+            {resumedAttempt && (
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-800">
+                <p className="font-semibold">Sesi Ujian Sebelumnya Ditemukan</p>
+                <p className="mt-1">
+                  Jawaban yang sebelumnya sudah Anda isi akan dipulihkan otomatis dan timer berjalan
+                  mengikuti sisa waktu ({formatTime(timeRemaining)}).
+                </p>
+              </div>
+            )}
+
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
               <h4 className="font-semibold text-slate-700 mb-2">Hal Penting:</h4>
               <ul className="text-sm text-slate-600 space-y-1 list-disc list-inside">
                 <li>Pastikan koneksi internet stabil</li>
-                <li>Jawaban akan otomatis tersimpan setiap 30 detik</li>
+                <li>Jawaban otomatis tersimpan tiap kali Anda memilih atau mengubah jawaban</li>
                 <li>Klik tombol SUBMIT setelah selesai mengerjakan</li>
                 <li>Anda tidak dapat mengubah jawaban setelah submit</li>
               </ul>
@@ -718,7 +822,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
               onClick={startExam}
               className="flex-1 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-semibold"
             >
-              Mulai Ujian
+              {resumedAttempt ? 'Lanjutkan Ujian' : 'Mulai Ujian'}
             </button>
           </div>
         </div>
@@ -732,7 +836,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
     const q = questions.find(qu => qu.id === qid);
     const a = answers[qid];
     if (!q || !a) return false;
-    if (q.question_type === 'essay') return a.essay_answer?.trim();
+    if (q.question_type === 'essay') return isEssayAnswered(a.essay_answer);
     return a.selected_option_id;
   }).length;
   const flaggedCount = Object.values(answers).filter(a => a.is_flagged).length;
@@ -759,7 +863,7 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
           {questions.map((q, index) => {
             const answer = answers[q.id];
             const isAnswered = q.question_type === 'essay'
-              ? answer?.essay_answer?.trim()
+              ? isEssayAnswered(answer?.essay_answer)
               : answer?.selected_option_id;
             const isFlagged = answer?.is_flagged;
 
@@ -831,7 +935,24 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-4 flex-shrink-0">
-          <div className={`flex items-center gap-1.5 font-mono text-sm sm:text-lg font-bold ${getTimeColor()}`}>
+          {saveStatus !== 'idle' && (
+            <span
+              className={`hidden md:inline-block text-xs font-medium ${
+                saveStatus === 'saving'
+                  ? 'text-blue-600'
+                  : saveStatus === 'saved'
+                    ? 'text-emerald-600'
+                    : 'text-red-600'
+              }`}
+            >
+              {saveStatus === 'saving'
+                ? 'Menyimpan...'
+                : saveStatus === 'saved'
+                  ? 'Tersimpan otomatis'
+                  : 'Gagal menyimpan'}
+            </span>
+          )}
+          <div className={`flex items-center gap-1.5 font-mono text-sm sm:text-lg font-bold tabular-nums ${getTimeColor()}`}>
             <Clock className="h-4 w-4 sm:h-5 sm:w-5" />
             {formatTime(timeRemaining)}
           </div>
@@ -1005,6 +1126,37 @@ export const ExamTaking: React.FC<ExamTakingProps> = ({ examId, applicantId, tok
               </button>
             </div>
             {renderNavigatorContent(() => setShowMobileNav(false))}
+          </div>
+        </div>
+      )}
+
+      {showSubmitModal.open && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 border border-slate-200">
+            <h3 className="text-lg font-bold text-slate-900">Konfirmasi Submit Ujian</h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              {showSubmitModal.unanswered > 0
+                ? `Masih ada ${showSubmitModal.unanswered} soal yang belum dijawab. Apakah Anda yakin ingin mengumpulkan ujian sekarang?`
+                : 'Semua soal sudah terjawab. Setelah dikumpulkan, jawaban tidak dapat diubah lagi.'}
+            </p>
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowSubmitModal({ open: false, unanswered: 0 })}
+                disabled={submitting}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+              >
+                Periksa Kembali
+              </button>
+              <button
+                type="button"
+                onClick={() => executeSubmitExam(false)}
+                disabled={submitting}
+                className="px-4 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {submitting ? 'Mengirim...' : 'Ya, Kumpulkan Ujian'}
+              </button>
+            </div>
           </div>
         </div>
       )}

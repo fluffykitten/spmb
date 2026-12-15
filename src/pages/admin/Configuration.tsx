@@ -1,9 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { Settings, School, Mail, Palette, Image, Users, AlertCircle, Calendar } from 'lucide-react';
+import { Settings, School, Mail, Palette, Image, Users, AlertCircle, Calendar, Copy, Link2, RefreshCw, ExternalLink } from 'lucide-react';
 
-type TabType = 'system' | 'identity' | 'slideshow' | 'status' | 'email' | 'interviewers';
+import { ThemeSettings } from '../../components/admin/ThemeSettings';
+import {
+  buildInterviewerPortalUrl,
+  buildInterviewerWhatsAppUrl,
+  regenerateInterviewerToken,
+} from '../../lib/interviewerPortal';
+
+type TabType = 'system' | 'identity' | 'slideshow' | 'theme' | 'status' | 'email' | 'interviewers';
 
 export const Configuration: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabType>('system');
@@ -12,8 +19,9 @@ export const Configuration: React.FC = () => {
     { id: 'system' as TabType, label: 'Pengaturan Sistem', icon: Settings },
     { id: 'identity' as TabType, label: 'Identitas Sekolah', icon: School },
     { id: 'slideshow' as TabType, label: 'Slideshow', icon: Image },
+    { id: 'theme' as TabType, label: 'Tampilan & Tema', icon: Palette },
     { id: 'interviewers' as TabType, label: 'Interviewers', icon: Users },
-    { id: 'status' as TabType, label: 'Status Management', icon: Palette },
+    { id: 'status' as TabType, label: 'Status Management', icon: Calendar },
     { id: 'email' as TabType, label: 'Email Templates', icon: Mail }
   ];
 
@@ -50,6 +58,7 @@ export const Configuration: React.FC = () => {
         {activeTab === 'system' && <SystemSettings onOpenIdentity={() => setActiveTab('identity')} />}
         {activeTab === 'identity' && <SchoolIdentity />}
         {activeTab === 'slideshow' && <SlideshowManager />}
+        {activeTab === 'theme' && <ThemeSettings />}
         {activeTab === 'interviewers' && <InterviewersManager />}
         {activeTab === 'status' && <StatusManagement />}
         {activeTab === 'email' && <EmailTemplates />}
@@ -1406,6 +1415,8 @@ interface InterviewerRecord {
   is_active: boolean;
   email_notifications: boolean;
   whatsapp_notifications: boolean;
+  access_token?: string | null;
+  access_token_enabled?: boolean;
 }
 
 interface AdminProfileOption {
@@ -1421,6 +1432,8 @@ const InterviewersManager: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editInterviewer, setEditInterviewer] = useState<InterviewerRecord | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchInterviewers();
@@ -1494,6 +1507,55 @@ const InterviewersManager: React.FC = () => {
     }
   };
 
+  const handleCopyPortalLink = async (interviewer: InterviewerRecord) => {
+    if (!interviewer.access_token) return;
+    try {
+      const url = buildInterviewerPortalUrl(interviewer.access_token);
+      await navigator.clipboard.writeText(url);
+      setCopiedId(interviewer.id);
+      setTimeout(() => setCopiedId((prev) => (prev === interviewer.id ? null : prev)), 2000);
+    } catch {
+      setErrorMsg('Gagal menyalin link ke clipboard.');
+    }
+  };
+
+  const handleRegenerateToken = async (interviewer: InterviewerRecord) => {
+    if (
+      !confirm(
+        `Buat ulang link untuk ${interviewer.full_name}? Link lama tidak akan bisa dipakai lagi setelah dibuat ulang.`,
+      )
+    ) {
+      return;
+    }
+
+    try {
+      setRegeneratingId(interviewer.id);
+      setErrorMsg(null);
+      await regenerateInterviewerToken(interviewer.id);
+      await fetchInterviewers();
+    } catch (error) {
+      setErrorMsg('Gagal membuat ulang link: ' + (error as Error).message);
+    } finally {
+      setRegeneratingId(null);
+    }
+  };
+
+  const handleToggleTokenEnabled = async (interviewer: InterviewerRecord) => {
+    try {
+      setErrorMsg(null);
+      const nextEnabled = !(interviewer.access_token_enabled !== false);
+      const { error } = await supabase
+        .from('interviewers')
+        .update({ access_token_enabled: nextEnabled })
+        .eq('id', interviewer.id);
+
+      if (error) throw error;
+      await fetchInterviewers();
+    } catch (error) {
+      setErrorMsg('Gagal mengubah status link: ' + (error as Error).message);
+    }
+  };
+
   if (loading) {
     return <div className="text-center py-12 text-slate-600">Loading...</div>;
   }
@@ -1521,11 +1583,25 @@ const InterviewersManager: React.FC = () => {
       </div>
 
       <div className="space-y-3">
-        {interviewers.map((interviewer) => (
+        {interviewers.map((interviewer) => {
+          const linkEnabled = interviewer.access_token_enabled !== false;
+          const portalUrl = interviewer.access_token
+            ? buildInterviewerPortalUrl(interviewer.access_token)
+            : null;
+          const waUrl =
+            portalUrl &&
+            buildInterviewerWhatsAppUrl(
+              interviewer.phone,
+              interviewer.full_name,
+              portalUrl,
+            );
+
+          return (
           <div
             key={interviewer.id}
-            className="flex items-center justify-between p-4 border border-slate-200 rounded-lg"
+            className="p-4 border border-slate-200 rounded-lg space-y-3"
           >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex-1">
               <div className="font-medium text-slate-800">{interviewer.full_name}</div>
               <div className="text-sm text-slate-600">{interviewer.email}</div>
@@ -1581,8 +1657,87 @@ const InterviewersManager: React.FC = () => {
                 Hapus
               </button>
             </div>
+            </div>
+
+            {/* Passwordless Interviewer Portal Link Controls */}
+            <div className="pt-3 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 bg-slate-50/70 rounded-lg p-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Link2 className="h-4 w-4 text-slate-500 flex-shrink-0" />
+                <span className="text-xs font-medium text-slate-700 flex-shrink-0">
+                  Link Portal Pewawancara:
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-medium flex-shrink-0 ${
+                    linkEnabled
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-red-100 text-red-700'
+                  }`}
+                >
+                  {linkEnabled ? 'Aktif' : 'Non-aktif'}
+                </span>
+                {portalUrl && (
+                  <span className="text-xs font-mono text-slate-500 truncate">
+                    {portalUrl}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+                {portalUrl && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyPortalLink(interviewer)}
+                      disabled={!linkEnabled}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      {copiedId === interviewer.id ? 'Tersalin!' : 'Salin Link'}
+                    </button>
+                    <a
+                      href={portalUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Buka
+                    </a>
+                  </>
+                )}
+                {waUrl && linkEnabled && (
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-emerald-600 text-white rounded hover:bg-emerald-700"
+                  >
+                    Kirim via WA
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleRegenerateToken(interviewer)}
+                  disabled={regeneratingId === interviewer.id}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${regeneratingId === interviewer.id ? 'animate-spin' : ''}`}
+                  />
+                  Buat Ulang Link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleTokenEnabled(interviewer)}
+                  className="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50"
+                >
+                  {linkEnabled ? 'Nonaktifkan Link' : 'Aktifkan Link'}
+                </button>
+              </div>
+            </div>
           </div>
-        ))}
+          );
+        })}
 
         {interviewers.length === 0 && (
           <div className="text-center py-12 text-slate-500">

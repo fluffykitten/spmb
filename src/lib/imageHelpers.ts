@@ -4,7 +4,12 @@ export const isImagePath = (value: any): boolean => {
   if (typeof value !== 'string') return false;
 
   return value.includes('applicant-images') ||
-         value.match(/\.(jpg|jpeg|png|gif|webp|bmp)$/i) !== null;
+         value.match(/\.(jpg|jpeg|png|gif|webp|bmp|pdf)$/i) !== null;
+};
+
+export const isPdfPath = (value: any): boolean => {
+  if (typeof value !== 'string') return false;
+  return /\.pdf(\?|$)/i.test(value);
 };
 
 export const extractImagePath = (urlOrPath: string): string => {
@@ -32,7 +37,7 @@ export const getSignedImageUrl = async (pathOrUrl: string): Promise<string | nul
 
     const { data, error } = await supabase.storage
       .from('applicant-images')
-      .createSignedUrl(actualPath, 31536000);
+      .createSignedUrl(actualPath, 3600);
 
     if (error) {
       console.error('Error creating signed URL:', error);

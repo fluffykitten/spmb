@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAcademicYear } from '../../contexts/AcademicYearContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import {
   LayoutDashboard,
   LogOut,
@@ -28,6 +29,7 @@ import {
 export const AdminLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { signOut, user } = useAuth();
+  const { isEditorial, isHeritage } = useTheme();
   const { allYears, selectedYearId, setSelectedYearId } = useAcademicYear();
   const location = useLocation();
   const navigate = useNavigate();
@@ -67,30 +69,59 @@ export const AdminLayout: React.FC = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div
+      className={
+        isEditorial
+          ? `min-h-screen text-[#111111] ${isHeritage ? 'bg-[#FAF8F5]' : 'bg-white'}`
+          : 'min-h-screen bg-slate-50'
+      }
+    >
       <div className={`fixed inset-0 bg-slate-900 bg-opacity-50 z-40 lg:hidden transition-opacity ${sidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`} onClick={() => setSidebarOpen(false)} />
 
-      <aside className={`fixed top-0 left-0 z-50 h-full w-64 bg-white border-r border-slate-200 transform transition-transform lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}>
+      <aside className={`fixed top-0 left-0 z-50 h-full w-64 transform transition-transform lg:translate-x-0 ${
+        isEditorial
+          ? isHeritage
+            ? 'bg-[#F5F1E8] border-r border-[#E7E2D8]'
+            : 'bg-[#FAFAFA] border-r border-[#E5E5E5]'
+          : 'bg-white border-r border-slate-200'
+      } ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="h-full flex flex-col">
-          <div className="p-6 border-b border-slate-200">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 bg-blue-600 rounded-lg flex items-center justify-center">
-                <School className="h-6 w-6 text-white" />
+          <div className={`p-6 border-b ${isEditorial ? 'border-[#E5E5E5]' : 'border-slate-200'}`}>
+            {isEditorial ? (
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="h-2.5 w-2.5 rounded-full flex-shrink-0"
+                  style={{ backgroundColor: isHeritage ? '#B08D57' : 'var(--theme-accent)' }}
+                />
+                <div>
+                  <h2 className="font-bold text-sm tracking-tight text-[#111111]">SPMB Admin</h2>
+                  <p className="text-xs text-[#666666]">Panel Administrator</p>
+                </div>
               </div>
-              <div>
-                <h2 className="font-bold text-slate-800">SPMB Admin</h2>
-                <p className="text-xs text-slate-500">Panel Administrator</p>
+            ) : (
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 bg-blue-600 rounded-lg flex items-center justify-center">
+                  <School className="h-6 w-6 text-white" />
+                </div>
+                <div>
+                  <h2 className="font-bold text-slate-800">SPMB Admin</h2>
+                  <p className="text-xs text-slate-500">Panel Administrator</p>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
             {menuItems.map((item, idx) => {
               if (item.type === 'header') {
                 return (
-                  <div key={`header-${idx}`} className="px-3 pt-4 pb-2 text-xs font-bold text-slate-400">
+                  <div
+                    key={`header-${idx}`}
+                    className={`px-3 pt-4 pb-2 text-xs font-bold ${
+                      isEditorial ? 'text-[#666666] tracking-wider' : 'text-slate-400'
+                    }`}
+                  >
                     {item.label}
                   </div>
                 );
@@ -103,36 +134,47 @@ export const AdminLayout: React.FC = () => {
                   key={item.path}
                   to={item.path!}
                   onClick={() => setSidebarOpen(false)}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${isActive
-                    ? 'bg-blue-50 text-blue-600'
-                    : 'text-slate-600 hover:bg-slate-50'
-                    }`}
+                  className={
+                    isEditorial
+                      ? `flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
+                          isActive
+                            ? 'bg-white border border-[#E5E5E5] font-semibold text-[#111111]'
+                            : 'text-[#666666] hover:text-[#111111] hover:bg-white/60'
+                        }`
+                      : `flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${isActive
+                        ? 'bg-blue-50 text-blue-600'
+                        : 'text-slate-600 hover:bg-slate-50'
+                        }`
+                  }
                 >
-                  <Icon className="h-5 w-5" />
+                  <Icon
+                    className="h-4 w-4 flex-shrink-0"
+                    style={isEditorial && isActive ? { color: 'var(--theme-accent)' } : undefined}
+                  />
                   <span className="font-medium text-sm">{item.label}</span>
                 </Link>
               );
             })}
           </nav>
 
-          <div className="p-4 border-t border-slate-200">
-            <div className="bg-slate-50 rounded-lg p-4 mb-3">
-              <p className="text-xs text-slate-500 mb-1">Logged in as</p>
-              <p className="text-sm font-medium text-slate-800 truncate">{user?.email}</p>
+          <div className={`p-4 border-t ${isEditorial ? 'border-[#E5E5E5]' : 'border-slate-200'}`}>
+            <div className={`rounded-lg p-3.5 mb-3 ${isEditorial ? 'bg-white border border-[#E5E5E5]' : 'bg-slate-50 p-4'}`}>
+              <p className={`text-xs mb-1 ${isEditorial ? 'text-[#666666]' : 'text-slate-500'}`}>Logged in as</p>
+              <p className={`text-sm font-medium truncate ${isEditorial ? 'text-[#111111]' : 'text-slate-800'}`}>{user?.email}</p>
             </div>
             <button
               onClick={handleLogout}
-              className="w-full flex items-center gap-3 px-4 py-3 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+              className="w-full flex items-center gap-3 px-4 py-2.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
             >
-              <LogOut className="h-5 w-5" />
-              <span className="font-medium">Logout</span>
+              <LogOut className="h-4 w-4" />
+              <span className="font-medium text-sm">Logout</span>
             </button>
           </div>
         </div>
       </aside>
 
       <div className="lg:pl-64">
-        <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <header className={`sticky top-0 z-30 border-b ${isEditorial ? 'bg-white border-[#E5E5E5]' : 'bg-white border-slate-200'}`}>
           <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
             <button
               onClick={() => setSidebarOpen(true)}
@@ -141,15 +183,22 @@ export const AdminLayout: React.FC = () => {
               <Menu className="h-6 w-6" />
             </button>
             <div className="flex-1 lg:flex-none">
-              <h1 className="text-xl font-bold text-slate-800">Administrator</h1>
+              <h1 className={`text-xl font-bold ${isEditorial ? 'text-[#111111] tracking-tight' : 'text-slate-800'}`}>
+                Administrator
+              </h1>
             </div>
             <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2 bg-slate-50 rounded-lg px-3 py-1.5 border border-slate-200">
-                <GraduationCap className="h-4 w-4 text-blue-600" />
+              <div className={`flex items-center gap-2 rounded-lg px-3 py-1.5 border ${
+                isEditorial ? 'bg-[#FAFAFA] border-[#E5E5E5]' : 'bg-slate-50 border-slate-200'
+              }`}>
+                <GraduationCap
+                  className="h-4 w-4"
+                  style={isEditorial ? { color: 'var(--theme-accent)' } : undefined}
+                />
                 <select
                   value={selectedYearId || ''}
                   onChange={(e) => setSelectedYearId(e.target.value)}
-                  className="bg-transparent text-sm font-medium text-slate-700 border-none focus:ring-0 cursor-pointer pr-6"
+                  className="bg-transparent text-sm font-medium text-slate-700 border-none focus:ring-0 cursor-pointer pr-6 tabular-nums"
                 >
                   {allYears.map((year) => (
                     <option key={year.id} value={year.id}>

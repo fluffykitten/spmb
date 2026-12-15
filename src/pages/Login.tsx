@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { supabase } from '../lib/supabase';
 import { School, AlertCircle, CheckCircle, Eye, EyeOff } from 'lucide-react';
 
@@ -34,6 +35,7 @@ export const Login: React.FC = () => {
   const [logoUrl, setLogoUrl] = useState('');
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { signIn, user, profile } = useAuth();
+  const { isEditorial, isHeritage } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -147,6 +149,204 @@ export const Login: React.FC = () => {
       setResetSending(false);
     }
   };
+
+  if (isEditorial) {
+    return (
+      <div className={`min-h-screen text-[#111111] flex flex-col ${isHeritage ? 'bg-[#FAF8F5]' : 'bg-white'}`}>
+        <header className="border-b border-[#E5E5E5] bg-white">
+          <div className="max-w-[440px] w-full mx-auto px-4 h-14 flex items-center justify-between">
+            <Link to="/" className="text-sm font-semibold tracking-tight text-[#111111] flex items-center gap-2">
+              {logoUrl ? (
+                <img src={logoUrl} alt="Logo" className="h-6 w-6 object-contain" />
+              ) : (
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: isHeritage ? '#B08D57' : 'var(--theme-accent)' }}
+                />
+              )}
+              <span className={isHeritage ? 'font-serif-editorial text-base' : undefined}>Portal SPMB</span>
+            </Link>
+            <Link to="/register" className="text-xs font-medium text-[#666666] hover:text-[#111111]">
+              Daftar Akun →
+            </Link>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center px-4 py-10">
+          <div className={`w-full max-w-[420px] space-y-6 ${isHeritage ? 'bg-white border border-[#E7E2D8] rounded-lg p-6 sm:p-8' : ''}`}>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-[#111111]">
+                {forgotMode ? 'Reset Password Akun' : 'Masuk ke Portal Pendaftaran'}
+              </h1>
+              {isHeritage && (
+                <div className="h-[1.5px] w-12 mt-2" style={{ backgroundColor: '#B08D57' }} />
+              )}
+              <p className="text-sm text-[#666666] mt-2">
+                {forgotMode
+                  ? 'Masukkan email terdaftar untuk menerima tautan pengaturan ulang password.'
+                  : 'Gunakan email dan password yang telah didaftarkan.'}
+              </p>
+            </div>
+
+            {infoMessage && (
+              <div className="p-3.5 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] flex items-start gap-2.5 text-sm text-[#111111]">
+                <span className="h-2 w-2 rounded-full bg-emerald-600 mt-1.5 flex-shrink-0" />
+                <span>{infoMessage}</span>
+              </div>
+            )}
+
+            {error && (
+              <div className="p-3.5 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] flex items-start gap-2.5 text-sm text-[#111111]">
+                <span className="h-2 w-2 rounded-full bg-red-600 mt-1.5 flex-shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {forgotMode ? (
+              <form onSubmit={handleResetPassword} className="space-y-5">
+                <div>
+                  <label htmlFor="reset-email" className="block text-sm font-medium text-[#111111] mb-1.5">
+                    Email Terdaftar
+                  </label>
+                  <input
+                    id="reset-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    className="w-full px-3.5 py-2.5 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                    placeholder="nama@email.com"
+                    disabled={resetSending}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={resetSending}
+                  className="w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
+                  style={{
+                    backgroundColor: 'var(--theme-accent)',
+                    color: 'var(--theme-accent-fg)',
+                  }}
+                >
+                  {resetSending ? 'Mengirim...' : 'Kirim Link Reset Password'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode(false);
+                    setError('');
+                  }}
+                  className="w-full text-center text-sm text-[#666666] hover:text-[#111111] font-medium"
+                >
+                  Kembali ke halaman Masuk
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-5">
+                <div>
+                  <label htmlFor="email" className="block text-sm font-medium text-[#111111] mb-1.5">
+                    Email
+                  </label>
+                  <input
+                    id="email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    autoComplete="email"
+                    className="w-full px-3.5 py-2.5 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                    placeholder="nama@email.com"
+                    disabled={loading}
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label htmlFor="password" className="block text-sm font-medium text-[#111111]">
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotMode(true);
+                        setError('');
+                        setInfoMessage('');
+                      }}
+                      className="text-xs font-medium hover:underline"
+                      style={{ color: 'var(--theme-accent)' }}
+                    >
+                      Lupa password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      autoComplete="current-password"
+                      className="w-full px-3.5 py-2.5 pr-11 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                      placeholder="••••••••"
+                      disabled={loading}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#666666] hover:text-[#111111]"
+                      aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
+                  style={{
+                    backgroundColor: 'var(--theme-accent)',
+                    color: 'var(--theme-accent-fg)',
+                  }}
+                >
+                  {loading ? 'Memproses...' : 'Masuk'}
+                </button>
+              </form>
+            )}
+
+            {announcement && (
+              <div className="p-4 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] space-y-1">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#666666]">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: 'var(--theme-accent)' }}
+                  />
+                  Pengumuman
+                </div>
+                <p className="text-sm text-[#111111] whitespace-pre-wrap leading-relaxed">
+                  {announcement}
+                </p>
+              </div>
+            )}
+
+            <p className="text-center text-sm text-[#666666]">
+              Belum punya akun?{' '}
+              <Link
+                to="/register"
+                className="font-semibold hover:underline"
+                style={{ color: 'var(--theme-accent)' }}
+              >
+                Daftar sekarang
+              </Link>
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-slate-100 flex items-center justify-center p-4">

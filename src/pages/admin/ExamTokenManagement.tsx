@@ -7,7 +7,7 @@ import {
   TrendingUp, AlertCircle, Search
 } from 'lucide-react';
 import { format } from 'date-fns';
-import * as XLSX from 'xlsx';
+import { exportExamTokensToExcel } from '../../lib/excelExport';
 
 interface Exam {
   id: string;
@@ -174,27 +174,14 @@ export const ExamTokenManagement: React.FC = () => {
     }
   };
 
-  const handleExportTokens = () => {
-    const exportData = filteredTokens.map(token => ({
-      'Token Code': token.token_code,
-      'Type': token.token_type,
-      'Status': token.is_active ? 'Active' : 'Inactive',
-      'Max Uses': token.max_uses || 'Unlimited',
-      'Current Uses': token.current_uses,
-      'Allowed Attempts': token.allowed_attempts,
-      'Assigned To': token.applicant?.full_name || 'Unassigned',
-      'Registration Number': token.applicant?.registration_number || '-',
-      'Valid From': format(new Date(token.valid_from), 'dd/MM/yyyy HH:mm'),
-      'Valid Until': token.valid_until ? format(new Date(token.valid_until), 'dd/MM/yyyy HH:mm') : 'No expiry',
-      'Created At': format(new Date(token.created_at), 'dd/MM/yyyy HH:mm')
-    }));
-
-    const ws = XLSX.utils.json_to_sheet(exportData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Exam Tokens');
-
+  const handleExportTokens = async () => {
     const examName = exams.find(e => e.id === selectedExam)?.title || 'exam';
-    XLSX.writeFile(wb, `${examName}_tokens_${format(new Date(), 'yyyyMMdd')}.xlsx`);
+    try {
+      await exportExamTokensToExcel(filteredTokens, examName);
+    } catch (error) {
+      console.error('Error exporting exam tokens:', error);
+      alert('Gagal mengekspor token ke Excel.');
+    }
   };
 
   const filteredTokens = tokens.filter(token => {

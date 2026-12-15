@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Edit2, Trash2, Search, BarChart3, ArrowUp, ArrowDown } from 'lucide-react';
+import { FileText, Edit2, Trash2, Search, BarChart3, ArrowUp, ArrowDown, FileCheck2, FolderCog } from 'lucide-react';
 import { DocumentUploader } from '../../components/admin/DocumentUploader';
+import { StudentDocumentsVerificationTab } from '../../components/admin/StudentDocumentsVerificationTab';
+import { DocumentRequirementsManager } from '../../components/admin/DocumentRequirementsManager';
 import { ConfirmDialog } from '../../components/shared/ConfirmDialog';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import {
@@ -12,7 +14,10 @@ import {
 } from '../../lib/documentAccess';
 import { getAccessRuleLabel, AccessRule } from '../../lib/letterAccess';
 
+type AdminDocsTab = 'verification' | 'requirements' | 'downloads';
+
 export const ApplicantDocuments: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<AdminDocsTab>('verification');
   const [documents, setDocuments] = useState<ApplicantDocument[]>([]);
   const [filteredDocuments, setFilteredDocuments] = useState<ApplicantDocument[]>([]);
   const [loading, setLoading] = useState(true);
@@ -144,12 +149,58 @@ export const ApplicantDocuments: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-gray-900">Dokumen Siswa</h1>
+        <h1 className="text-3xl font-bold text-gray-900">Akses & Verifikasi Dokumen</h1>
         <p className="text-gray-600 mt-2">
-          Upload dan kelola dokumen yang dapat diakses oleh siswa
+          Verifikasi berkas persyaratan siswa, kelola daftar syarat berkas, dan atur dokumen unduhan sekolah
         </p>
       </div>
 
+      <div className="border-b border-gray-200">
+        <nav className="flex gap-2 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab('verification')}
+            className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+              activeTab === 'verification'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            <FileCheck2 className="w-4 h-4" />
+            Verifikasi Berkas Siswa
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('requirements')}
+            className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+              activeTab === 'requirements'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            <FolderCog className="w-4 h-4" />
+            Syarat Berkas
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('downloads')}
+            className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+              activeTab === 'downloads'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            <FileText className="w-4 h-4" />
+            Dokumen Unduhan Sekolah
+          </button>
+        </nav>
+      </div>
+
+      {activeTab === 'verification' && <StudentDocumentsVerificationTab />}
+      {activeTab === 'requirements' && <DocumentRequirementsManager />}
+
+      {activeTab === 'downloads' && (
+        <>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-white rounded-lg shadow p-6">
           <div className="flex items-center gap-4">
@@ -429,6 +480,8 @@ export const ApplicantDocuments: React.FC = () => {
           )}
         </div>
       </div>
+        </>
+      )}
 
       <ConfirmDialog
         isOpen={deleteDialog.isOpen}

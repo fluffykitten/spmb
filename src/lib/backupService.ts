@@ -8,6 +8,7 @@ export interface BackupMetadata {
   tables_included: string[];
   file_path?: string;
   file_size?: number;
+  gdrive_file_id?: string | null;
   status: 'pending' | 'processing' | 'completed' | 'failed';
   created_by?: string;
   created_at: string;
@@ -46,21 +47,50 @@ const SYSTEM_TABLES = [
   'backup_schedules',
 ];
 
+const TABLE_PK: Record<string, string> = {
+  app_config: 'key',
+};
+
+const getPrimaryKey = (tableName: string): string => TABLE_PK[tableName] || 'id';
+
+const SENSITIVE_APP_CONFIG_KEYS = new Set([
+  'fonnte_api_token',
+  'gdrive_refresh_token',
+]);
+
 const TABLE_DEPENDENCIES: { [key: string]: string[] } = {
-  applicants: ['profiles', 'registration_batches'],
-  generated_letters: ['applicants', 'letter_templates', 'profiles'],
+  registration_batches: ['academic_years'],
+  applicants: ['profiles', 'academic_years', 'registration_batches'],
+  payment_records: ['applicants'],
+  payment_history: ['payment_records'],
   letter_number_counters: ['letter_templates'],
-  applicant_documents: ['applicants', 'profiles'],
+  generated_letters: ['applicants', 'letter_templates'],
   document_generations: ['applicants', 'letter_templates'],
-  interview_requests: ['applicants', 'interviewers', 'profiles'],
-  interview_sessions: ['interviewers', 'profiles'],
-  interview_bookings: ['applicants', 'interview_sessions'],
-  exam_attempts: ['applicants', 'exams', 'exam_tokens'],
-  exam_results: ['exam_attempts', 'profiles'],
-  exam_tokens: ['exams', 'applicants', 'profiles'],
+  document_downloads: ['applicants', 'applicant_documents'],
+  interviewers: ['profiles'],
+  interview_sessions: ['academic_years', 'interviewers'],
+  interview_slots: ['interview_sessions'],
+  interview_bookings: ['applicants', 'interview_sessions', 'interview_slots'],
+  interview_evaluations: ['interview_bookings', 'interviewers'],
+  interview_requests: ['applicants', 'interviewers'],
+  wawancara_question_bank: ['wawancara_criteria'],
+  wawancara_interviews: ['applicants', 'academic_years', 'interviewers'],
+  wawancara_scores: ['wawancara_interviews', 'wawancara_criteria'],
+  wawancara_notes: ['wawancara_interviews'],
+  wawancara_ai_analyses: ['wawancara_interviews', 'wawancara_criteria'],
+  exams: ['academic_years'],
   exam_questions: ['exams'],
-  payment_records: ['applicants', 'profiles'],
-  payment_history: ['payment_records', 'profiles'],
+  exam_question_options: ['exam_questions'],
+  exam_tokens: ['exams', 'applicants'],
+  exam_attempts: ['applicants', 'exams', 'exam_tokens'],
+  exam_answers: ['exam_attempts', 'exam_questions'],
+  exam_results: ['exam_attempts'],
+  exam_proctoring_logs: ['exam_attempts'],
+  exam_token_redemptions: ['exam_tokens', 'applicants'],
+  exam_token_usage: ['exam_tokens', 'applicants', 'exam_attempts'],
+  whatsapp_logs: ['applicants', 'interview_requests'],
+  whatsapp_notification_logs: ['applicants'],
+  email_logs: ['interview_requests'],
 };
 
 export async function getAvailableTables(): Promise<TableInfo[]> {
@@ -139,6 +169,33 @@ async function getTablesFromSchema(): Promise<TableInfo[]> {
   return tables;
 }
 
+async function fetchAllRowsPaginated(tableName: string): Promise<any[]> {
+  const PAGE_SIZE = 1000;
+  const allRows: any[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from(tableName)
+      .select('*')
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) {
+      throw error;
+    }
+
+    const page = data || [];
+    allRows.push(...page);
+
+    if (page.length < PAGE_SIZE) {
+      break;
+    }
+    from += PAGE_SIZE;
+  }
+
+  return allRows;
+}
+
 export async function createBackup(
   name: string,
   description: string,
@@ -148,6 +205,8 @@ export async function createBackup(
 ): Promise<{ success: boolean; backupId?: string; error?: string }> {
   console.log(`[BackupService] Creating ${backupType} backup: ${name}`);
   console.log('[BackupService] Tables to backup:', selectedTables);
+
+  let createdBackupId: string | null = null;
 
   try {
     const { data: user } = await supabase.auth.getUser();
@@ -173,6 +232,7 @@ export async function createBackup(
       throw createError;
     }
 
+    createdBackupId = backupRecord.id;
     console.log('[BackupService] Backup record created:', backupRecord.id);
 
     const backupData: BackupData = {
@@ -200,20 +260,12 @@ export async function createBackup(
         });
       }
 
-      try {
-        const { data, error } = await supabase.from(tableName).select('*');
-
-        if (error) {
-          console.error(`[BackupService] Error exporting table ${tableName}:`, error);
-          throw error;
-        }
-
-        backupData.tables[tableName] = data || [];
-        console.log(`[BackupService] Exported ${(data || []).length} rows from ${tableName}`);
-      } catch (err) {
-        console.error(`[BackupService] Exception exporting table ${tableName}:`, err);
-        throw err;
-      }
+      const rawRows = await fetchAllRowsPaginated(tableName);
+      backupData.tables[tableName] =
+        tableName === 'app_config'
+          ? rawRows.filter((row: any) => !SENSITIVE_APP_CONFIG_KEYS.has(row.key))
+          : rawRows;
+      console.log(`[BackupService] Exported ${backupData.tables[tableName].length} rows from ${tableName}`);
     }
 
     const backupJSON = JSON.stringify(backupData, null, 2);
@@ -254,9 +306,21 @@ export async function createBackup(
     return { success: true, backupId: backupRecord.id };
   } catch (error: any) {
     console.error('[BackupService] Backup failed:', error);
+    const errMsg = error?.message || 'Failed to create backup';
+
+    if (createdBackupId) {
+      await supabase
+        .from('database_backups')
+        .update({
+          status: 'failed',
+          error_message: errMsg,
+        })
+        .eq('id', createdBackupId);
+    }
+
     return {
       success: false,
-      error: error.message || 'Failed to create backup',
+      error: errMsg,
     };
   }
 }
@@ -394,6 +458,12 @@ export async function restoreBackup(
   console.log('[BackupService] Create backup before restore:', options.createBackupBeforeRestore);
 
   try {
+    const { data: userRes } = await supabase.auth.getUser();
+    const currentUserId = userRes.user?.id;
+    if (!currentUserId) {
+      throw new Error('User not authenticated');
+    }
+
     if (options.createBackupBeforeRestore) {
       console.log('[BackupService] Creating safety backup...');
       const tables = Object.keys(backupData.tables);
@@ -419,9 +489,29 @@ export async function restoreBackup(
 
     console.log('[BackupService] Table restore order:', sortedTables);
 
+    // Clear child tables first (reverse dependency order) when overwriting, preserving the current admin's profile
+    if (options.conflictResolution === 'overwrite') {
+      const reverseOrder = [...sortedTables].reverse();
+      for (const tableName of reverseOrder) {
+        const pk = getPrimaryKey(tableName);
+        let deleteQuery = supabase.from(tableName).delete().not(pk, 'is', null);
+
+        if (tableName === 'profiles') {
+          deleteQuery = deleteQuery.neq('user_id', currentUserId);
+        }
+
+        const { error: deleteError } = await deleteQuery;
+        if (deleteError) {
+          console.error(`[BackupService] Error clearing ${tableName}:`, deleteError);
+          throw new Error(`Failed to clear table ${tableName}: ${deleteError.message}`);
+        }
+      }
+    }
+
     for (let i = 0; i < sortedTables.length; i++) {
       const tableName = sortedTables[i];
-      const rows = backupData.tables[tableName];
+      const rows = Array.isArray(backupData.tables[tableName]) ? backupData.tables[tableName] : [];
+      const pk = getPrimaryKey(tableName);
 
       console.log(`[BackupService] Restoring table ${i + 1}/${sortedTables.length}: ${tableName} (${rows.length} rows)`);
 
@@ -435,41 +525,37 @@ export async function restoreBackup(
       }
 
       try {
-        if (options.conflictResolution === 'overwrite') {
-          console.log(`[BackupService] Deleting existing data from ${tableName}...`);
-          const { error: deleteError } = await supabase
-            .from(tableName)
-            .delete()
-            .neq('id', '00000000-0000-0000-0000-000000000000');
-
-          if (deleteError) {
-            console.error(`[BackupService] Error deleting data from ${tableName}:`, deleteError);
-          }
-        }
-
         if (rows.length > 0) {
           const BATCH_SIZE = 100;
           for (let j = 0; j < rows.length; j += BATCH_SIZE) {
-            const batch = rows.slice(j, Math.min(j + BATCH_SIZE, rows.length));
-            console.log(`[BackupService] Inserting batch ${Math.floor(j / BATCH_SIZE) + 1} (${batch.length} rows) into ${tableName}`);
+            const rawBatch = rows.slice(j, Math.min(j + BATCH_SIZE, rows.length));
+            const batch =
+              tableName === 'app_config'
+                ? rawBatch.filter((row: any) => !SENSITIVE_APP_CONFIG_KEYS.has(row.key))
+                : rawBatch;
 
-            const { error: insertError } = await supabase
-              .from(tableName)
-              .upsert(batch, { onConflict: 'id' });
-
-            if (insertError) {
-              console.error(`[BackupService] Error inserting batch into ${tableName}:`, insertError);
-
-              if (onProgress) {
-                onProgress({
-                  table: tableName,
-                  processed: j + batch.length,
-                  total: rows.length,
-                  status: 'failed',
+            if (batch.length > 0) {
+              const { error: insertError } = await supabase
+                .from(tableName)
+                .upsert(batch, {
+                  onConflict: pk,
+                  ignoreDuplicates: options.conflictResolution === 'skip',
                 });
-              }
 
-              throw insertError;
+              if (insertError) {
+                console.error(`[BackupService] Error inserting batch into ${tableName}:`, insertError);
+
+                if (onProgress) {
+                  onProgress({
+                    table: tableName,
+                    processed: j + rawBatch.length,
+                    total: rows.length,
+                    status: 'failed',
+                  });
+                }
+
+                throw insertError;
+              }
             }
 
             if (onProgress) {

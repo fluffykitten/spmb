@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useAcademicYear } from '../../contexts/AcademicYearContext';
-import { Calendar, Clock, MapPin, Video, CheckCircle, XCircle, Edit2, User, AlertTriangle, RefreshCw, Mail, Send, ChevronDown, ChevronUp, ClipboardList } from 'lucide-react';
+import { Calendar, Clock, MapPin, Video, CheckCircle, XCircle, Edit2, User, AlertTriangle, RefreshCw, Mail, Send, ChevronDown, ChevronUp, ClipboardList, Copy, ExternalLink } from 'lucide-react';
 import { format } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
 import { sendWhatsAppNotification } from '../../lib/whatsappNotification';
 import { FIELD_NAMES, getFieldValue } from '../../lib/fieldConstants';
+import { buildInterviewerPortalUrl, buildInterviewerWhatsAppUrl } from '../../lib/interviewerPortal';
 
 interface InterviewRequest {
   id: string;
@@ -33,6 +34,9 @@ interface InterviewRequest {
     id: string;
     full_name: string;
     email: string;
+    phone?: string | null;
+    access_token?: string | null;
+    access_token_enabled?: boolean;
   };
 }
 
@@ -41,8 +45,11 @@ interface Interviewer {
   user_id?: string | null;
   full_name: string;
   email: string;
+  phone?: string | null;
   specialization: string | null;
   is_active: boolean;
+  access_token?: string | null;
+  access_token_enabled?: boolean;
 }
 
 interface EmailLog {
@@ -137,7 +144,7 @@ export const InterviewManagement: React.FC = () => {
     if (interviewerIds.length > 0) {
       const { data } = await supabase
         .from('interviewers')
-        .select('id, full_name, email')
+        .select('id, full_name, email, phone, access_token, access_token_enabled')
         .in('id', interviewerIds);
       interviewersData = data || [];
     }
@@ -162,7 +169,7 @@ export const InterviewManagement: React.FC = () => {
     try {
       const { data, error } = await supabase
         .from('interviewers')
-        .select('id, user_id, full_name, email, specialization, is_active')
+        .select('id, user_id, full_name, email, phone, specialization, is_active, access_token, access_token_enabled')
         .eq('is_active', true)
         .order('full_name', { ascending: true });
 
@@ -492,7 +499,7 @@ export const InterviewManagement: React.FC = () => {
 
               {request.status === 'approved' && request.interviewer && (
                 <div className="space-y-3 pt-4 border-t border-slate-200">
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() => handleResendEmail(request)}
                       disabled={resendingEmail[request.id]}
@@ -522,6 +529,38 @@ export const InterviewManagement: React.FC = () => {
                         <ChevronDown className="h-4 w-4" />
                       )}
                     </button>
+                    {request.interviewer.access_token &&
+                      request.interviewer.access_token_enabled !== false && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const url = buildInterviewerPortalUrl(
+                                request.interviewer!.access_token!,
+                              );
+                              await navigator.clipboard.writeText(url);
+                              alert('Link Portal Pewawancara berhasil disalin!');
+                            }}
+                            className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors"
+                          >
+                            <Copy className="h-4 w-4" />
+                            Salin Link Pewawancara
+                          </button>
+                          <a
+                            href={buildInterviewerWhatsAppUrl(
+                              request.interviewer.phone,
+                              request.interviewer.full_name,
+                              buildInterviewerPortalUrl(request.interviewer.access_token),
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors"
+                          >
+                            <ExternalLink className="h-4 w-4" />
+                            WA Pewawancara
+                          </a>
+                        </>
+                      )}
                   </div>
 
                   {showEmailLogs[request.id] && (

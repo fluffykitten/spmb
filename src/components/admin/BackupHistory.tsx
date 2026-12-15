@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { Download, Trash2, RefreshCw, Clock, Database, AlertCircle, Loader2 } from 'lucide-react';
+import { Download, Trash2, RefreshCw, Clock, Database, AlertCircle, Loader2, Cloud, CheckCircle2 } from 'lucide-react';
 import { getBackupList, downloadBackup, deleteBackup, formatFileSize, type BackupMetadata } from '../../lib/backupService';
+import { getGDriveStatus, uploadBackupToGDrive } from '../../lib/gdriveBackup';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { format } from 'date-fns';
 
@@ -8,6 +9,9 @@ export default function BackupHistory() {
   const [backups, setBackups] = useState<BackupMetadata[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [driveNotice, setDriveNotice] = useState<string | null>(null);
+  const [gdriveConnected, setGdriveConnected] = useState(false);
+  const [uploadingDriveId, setUploadingDriveId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [backupToDelete, setBackupToDelete] = useState<BackupMetadata | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -22,13 +26,38 @@ export default function BackupHistory() {
     setError(null);
 
     try {
-      const backupList = await getBackupList();
+      const [backupList, driveStatus] = await Promise.all([
+        getBackupList(),
+        getGDriveStatus().catch(() => ({ connected: false })),
+      ]);
       setBackups(backupList);
+      setGdriveConnected(Boolean(driveStatus.connected));
     } catch (err: any) {
       console.error('Error loading backups:', err);
       setError(err.message || 'Failed to load backups');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleUploadToDrive = async (backup: BackupMetadata) => {
+    setUploadingDriveId(backup.id);
+    setError(null);
+    setDriveNotice(null);
+
+    try {
+      const uploaded = await uploadBackupToGDrive(backup.id);
+      setBackups((prev) =>
+        prev.map((item) =>
+          item.id === backup.id ? { ...item, gdrive_file_id: uploaded.id } : item,
+        ),
+      );
+      setDriveNotice(`Backup "${backup.name}" berhasil diunggah ke Google Drive (${uploaded.name}).`);
+    } catch (err: any) {
+      console.error('Error uploading backup to Google Drive:', err);
+      setError(err.message || 'Gagal mengunggah backup ke Google Drive');
+    } finally {
+      setUploadingDriveId(null);
     }
   };
 
@@ -143,6 +172,18 @@ export default function BackupHistory() {
         </div>
       )}
 
+      {driveNotice && (
+        <div className="bg-green-50 rounded-lg p-4 border border-green-200">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <h4 className="font-medium text-green-900">Google Drive</h4>
+              <p className="text-sm text-green-700 mt-1">{driveNotice}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {loading && backups.length === 0 ? (
         <div className="bg-white rounded-lg shadow-sm p-12 border border-gray-200">
           <div className="flex flex-col items-center justify-center">
@@ -194,7 +235,15 @@ export default function BackupHistory() {
                   <tr key={backup.id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4">
                       <div>
-                        <div className="font-medium text-gray-900">{backup.name}</div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-medium text-gray-900">{backup.name}</span>
+                          {backup.gdrive_file_id && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
+                              <Cloud className="w-3 h-3" />
+                              Di Google Drive
+                            </span>
+                          )}
+                        </div>
                         {backup.description && (
                           <div className="text-sm text-gray-500 mt-1">{backup.description}</div>
                         )}
@@ -237,6 +286,29 @@ export default function BackupHistory() {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => handleUploadToDrive(backup)}
+                          disabled={
+                            backup.status !== 'completed' ||
+                            !gdriveConnected ||
+                            uploadingDriveId === backup.id
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                          title={
+                            !gdriveConnected
+                              ? 'Hubungkan Google Drive terlebih dahulu di tab Google Drive'
+                              : backup.gdrive_file_id
+                                ? 'Upload ulang ke Google Drive'
+                                : 'Upload ke Google Drive'
+                          }
+                        >
+                          {uploadingDriveId === backup.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Cloud className="w-3.5 h-3.5" />
+                          )}
+                          <span>{backup.gdrive_file_id ? 'Sync Drive' : 'Upload ke Drive'}</span>
+                        </button>
                         <button
                           onClick={() => handleDownload(backup)}
                           disabled={backup.status !== 'completed' || downloading === backup.id}

@@ -127,6 +127,22 @@ export function replaceTemplateVariables(template: string, variables: Record<str
   return result;
 }
 
+async function extractInvokeError(fnError: any, result: any, fallback: string): Promise<string> {
+  if (result?.error) {
+    return String(result.error);
+  }
+  if (fnError?.context && typeof fnError.context.json === 'function') {
+    try {
+      const body = await fnError.context.json();
+      if (body?.error) return String(body.error);
+      if (body?.message) return String(body.message);
+    } catch {
+      // Ignore parse failure
+    }
+  }
+  return fnError?.message || fallback;
+}
+
 export async function sendWhatsAppNotification(params: WhatsAppNotificationParams): Promise<{
   success: boolean;
   message?: string;
@@ -199,7 +215,7 @@ export async function sendWhatsAppNotification(params: WhatsAppNotificationParam
     if (fnError) {
       return {
         success: false,
-        error: fnError.message || 'Failed to send WhatsApp notification'
+        error: await extractInvokeError(fnError, result, 'Failed to send WhatsApp notification')
       };
     }
 
@@ -221,6 +237,8 @@ export interface WhatsAppGroupNotificationParams {
   templateKey?: string;
   variables?: Record<string, any>;
   message?: string;
+  applicantId?: string;
+  groupId?: string;
 }
 
 export async function sendWhatsAppGroupNotification(params: WhatsAppGroupNotificationParams): Promise<{
@@ -240,11 +258,16 @@ export async function sendWhatsAppGroupNotification(params: WhatsAppGroupNotific
         templateKey: params.templateKey,
         variables: params.variables,
         message: params.message,
+        applicantId: params.applicantId,
+        groupId: params.groupId,
       },
     });
 
     if (fnError) {
-      return { success: false, error: fnError.message };
+      return {
+        success: false,
+        error: await extractInvokeError(fnError, result, 'Failed to send group notification')
+      };
     }
 
     return {
@@ -257,6 +280,47 @@ export async function sendWhatsAppGroupNotification(params: WhatsAppGroupNotific
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Failed to send group notification'
+    };
+  }
+}
+
+export interface FonnteGroupOption {
+  id: string;
+  name: string;
+}
+
+export async function fetchFonnteGroups(token?: string): Promise<{
+  success: boolean;
+  groups: FonnteGroupOption[];
+  error?: string;
+}> {
+  try {
+    const { data: result, error: fnError } = await supabase.functions.invoke('send-whatsapp', {
+      body: {
+        mode: 'get_groups',
+        token,
+      },
+    });
+
+    if (fnError) {
+      return {
+        success: false,
+        groups: [],
+        error: await extractInvokeError(fnError, result, 'Failed to fetch WhatsApp groups')
+      };
+    }
+
+    return {
+      success: Boolean(result?.success),
+      groups: Array.isArray(result?.groups) ? result.groups : [],
+      error: result?.error,
+    };
+  } catch (error) {
+    console.error('Error fetching Fonnte groups:', error);
+    return {
+      success: false,
+      groups: [],
+      error: error instanceof Error ? error.message : 'Failed to fetch WhatsApp groups'
     };
   }
 }

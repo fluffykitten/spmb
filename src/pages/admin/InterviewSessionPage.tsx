@@ -5,19 +5,28 @@ import AutosaveIndicator from '../../components/shared/AutosaveIndicator';
 import { useAutosave } from '../../hooks/useAutosave';
 import {
     Save, CheckCircle2, ChevronDown, ChevronRight, Loader2, BookOpen,
-    ArrowLeft, FileText, User, Calendar, Video, ExternalLink
+    ArrowLeft, FileText, User, Calendar, Video, ExternalLink, Sparkles
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { getRecommendation } from '../../lib/scoring';
+import { QuickNoteChips } from '../../components/shared/QuickNoteChips';
+import { VoiceInputButton } from '../../components/shared/VoiceInputButton';
+import {
+    appendVoiceTranscript,
+    DEFAULT_CRITERIA_QUICK_TAGS,
+    DEFAULT_QUESTION_QUICK_TAGS,
+    GENERAL_QUICK_TAG_GROUPS,
+    generateInterviewSummary,
+} from '../../lib/interviewHelpers';
 
 interface Criteria {
     id: string; name: string; description: string; weight: number;
-    sort_order: number; scoring_rubric: string;
+    sort_order: number; scoring_rubric: string; quick_tags?: string[];
 }
 
 interface Question {
     id: string; criteria_id: string; question_text: string;
-    answer_guide: string; sort_order: number;
+    answer_guide: string; sort_order: number; quick_tags?: string[];
 }
 
 interface CriteriaSection {
@@ -516,14 +525,33 @@ export default function InterviewSessionPage() {
                                     )}
 
                                     {/* Score Notes */}
-                                    <div>
-                                        <label className="block text-xs font-medium text-gray-500 mb-1">Catatan Kriteria</label>
+                                    <div className="space-y-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <label className="block text-xs font-medium text-gray-500">Catatan Kriteria</label>
+                                            <VoiceInputButton
+                                                onTranscript={(spoken) =>
+                                                    updateScoreNotes(
+                                                        section.criteria.id,
+                                                        appendVoiceTranscript(scores[section.criteria.id]?.notes || '', spoken),
+                                                    )
+                                                }
+                                            />
+                                        </div>
+                                        <QuickNoteChips
+                                            tags={
+                                                Array.isArray(section.criteria.quick_tags) && section.criteria.quick_tags.length > 0
+                                                    ? section.criteria.quick_tags
+                                                    : DEFAULT_CRITERIA_QUICK_TAGS
+                                            }
+                                            currentText={scores[section.criteria.id]?.notes || ''}
+                                            onChangeText={(nextText) => updateScoreNotes(section.criteria.id, nextText)}
+                                        />
                                         <textarea
                                             value={scores[section.criteria.id]?.notes || ''}
                                             onChange={(e) => updateScoreNotes(section.criteria.id, e.target.value)}
                                             rows={2}
                                             className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:ring-2 focus:ring-teal-500"
-                                            placeholder="Catatan untuk kriteria ini..."
+                                            placeholder="Ketuk tag cepat atau tulis/dikte catatan untuk kriteria ini..."
                                         />
                                     </div>
 
@@ -535,8 +563,8 @@ export default function InterviewSessionPage() {
                                             </h4>
                                             <div className="space-y-2">
                                                 {section.questions.map((q, qIdx) => (
-                                                    <div key={q.id} className="bg-white rounded-lg border border-gray-200 p-3">
-                                                        <div className="flex items-start gap-2 mb-2">
+                                                    <div key={q.id} className="bg-white rounded-lg border border-gray-200 p-3 space-y-2">
+                                                        <div className="flex items-start gap-2">
                                                             <span className="text-xs font-mono text-gray-400 mt-0.5">{qIdx + 1}.</span>
                                                             <div className="flex-1">
                                                                 <p className="text-sm font-medium text-gray-700">{q.question_text}</p>
@@ -553,12 +581,33 @@ export default function InterviewSessionPage() {
                                                                 />
                                                             </div>
                                                         </div>
+                                                        <QuickNoteChips
+                                                            tags={
+                                                                Array.isArray(q.quick_tags) && q.quick_tags.length > 0
+                                                                    ? q.quick_tags
+                                                                    : DEFAULT_QUESTION_QUICK_TAGS
+                                                            }
+                                                            currentText={questionNotes[q.id]?.answer_text || ''}
+                                                            onChangeText={(nextText) => updateQuestionNote(q.id, q.question_text, nextText)}
+                                                            compact
+                                                        />
+                                                        <div className="flex justify-end">
+                                                            <VoiceInputButton
+                                                                onTranscript={(spoken) =>
+                                                                    updateQuestionNote(
+                                                                        q.id,
+                                                                        q.question_text,
+                                                                        appendVoiceTranscript(questionNotes[q.id]?.answer_text || '', spoken),
+                                                                    )
+                                                                }
+                                                            />
+                                                        </div>
                                                         <textarea
                                                             value={questionNotes[q.id]?.answer_text || ''}
                                                             onChange={(e) => updateQuestionNote(q.id, q.question_text, e.target.value)}
                                                             rows={2}
                                                             className="w-full px-3 py-1.5 rounded-lg border border-gray-200 text-xs focus:ring-2 focus:ring-teal-500"
-                                                            placeholder="Catat jawaban kandidat..."
+                                                            placeholder="Ketuk tag cepat, dikte suara, atau catat jawaban kandidat..."
                                                         />
                                                     </div>
                                                 ))}
@@ -573,16 +622,51 @@ export default function InterviewSessionPage() {
             </div>
 
             {/* General Notes */}
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 mt-6">
-                <h2 className="text-sm font-semibold text-gray-600 mb-3 flex items-center gap-2">
-                    <FileText className="w-4 h-4" /> Catatan Umum
-                </h2>
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 mt-6 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-gray-600 flex items-center gap-2">
+                        <FileText className="w-4 h-4" /> Catatan Umum
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <VoiceInputButton
+                            size="sm"
+                            onTranscript={(spoken) =>
+                                setGeneralNotes((prev) => appendVoiceTranscript(prev, spoken))
+                            }
+                        />
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const rec = getRecommendation(previewScore);
+                                const summary = generateInterviewSummary({
+                                    candidateName,
+                                    weightedScore: previewScore,
+                                    recommendationLabel: rec.label,
+                                    criteria: sections.map((s) => s.criteria),
+                                    scores,
+                                });
+                                setGeneralNotes((prev) =>
+                                    prev.trim() ? `${prev.trim()}\n\n${summary}` : summary,
+                                );
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-teal-200 bg-teal-50 text-teal-800 text-xs font-semibold hover:bg-teal-100 transition-colors"
+                        >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            Buat Ringkasan Otomatis
+                        </button>
+                    </div>
+                </div>
+                <QuickNoteChips
+                    groups={GENERAL_QUICK_TAG_GROUPS}
+                    currentText={generalNotes}
+                    onChangeText={setGeneralNotes}
+                />
                 <textarea
                     value={generalNotes}
                     onChange={(e) => setGeneralNotes(e.target.value)}
                     rows={4}
                     className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:ring-2 focus:ring-teal-500"
-                    placeholder="Catatan umum tentang wawancara..."
+                    placeholder="Ketuk tag cepat, klik Buat Ringkasan Otomatis, dikte suara, atau catat manual..."
                 />
             </div>
 

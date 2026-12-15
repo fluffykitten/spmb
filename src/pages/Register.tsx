@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { supabase } from '../lib/supabase';
 import { School, AlertCircle, CheckCircle, ArrowLeft, Eye, EyeOff, Mail } from 'lucide-react';
 import { validatePhoneNumber, formatPhoneNumber, sendWhatsAppNotification } from '../lib/whatsappNotification';
@@ -20,6 +21,7 @@ export const Register: React.FC = () => {
   const [registrationClosedReason, setRegistrationClosedReason] = useState<string | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { signUp, user, profile } = useAuth();
+  const { isEditorial, isHeritage } = useTheme();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -234,6 +236,39 @@ export const Register: React.FC = () => {
 
   if (successMode !== 'none') {
     const isConfirmEmail = successMode === 'confirm_email';
+    if (isEditorial) {
+      return (
+        <div className={`min-h-screen text-[#111111] flex items-center justify-center p-4 ${isHeritage ? 'bg-[#FAF8F5]' : 'bg-white'}`}>
+          <div className="w-full max-w-[420px] bg-white border border-[#E5E5E5] rounded-lg p-8 space-y-5">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[#E5E5E5] bg-[#FAFAFA] text-xs font-medium">
+              <span
+                className={`h-2 w-2 rounded-full ${isConfirmEmail ? 'bg-amber-500' : 'bg-emerald-600'}`}
+              />
+              {isConfirmEmail ? 'Menunggu Konfirmasi Email' : 'Akun Aktif'}
+            </div>
+            <h2 className="text-2xl font-bold tracking-tight text-[#111111]">
+              {isConfirmEmail ? 'Periksa Email Anda' : 'Registrasi Berhasil'}
+            </h2>
+            <p className="text-sm text-[#666666] leading-relaxed">
+              {isConfirmEmail
+                ? `Kami telah mengirimkan tautan konfirmasi ke ${email.trim().toLowerCase()}. Klik tautan tersebut sebelum masuk ke portal.`
+                : 'Akun Anda telah dibuat. Mengarahkan ke portal siswa...'}
+            </p>
+            <Link
+              to={isConfirmEmail ? '/login' : '/student/dashboard'}
+              className="block w-full text-center py-2.5 px-4 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90"
+              style={{
+                backgroundColor: 'var(--theme-accent)',
+                color: 'var(--theme-accent-fg)',
+              }}
+            >
+              {isConfirmEmail ? 'Ke Halaman Masuk' : 'Masuk ke Portal'}
+            </Link>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-slate-100 flex items-center justify-center p-4">
         <div className="w-full max-w-md">
@@ -263,6 +298,192 @@ export const Register: React.FC = () => {
             </div>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (isEditorial) {
+    return (
+      <div className={`min-h-screen text-[#111111] flex flex-col ${isHeritage ? 'bg-[#FAF8F5]' : 'bg-white'}`}>
+        <header className="border-b border-[#E5E5E5] bg-white">
+          <div className="max-w-[460px] w-full mx-auto px-4 h-14 flex items-center justify-between">
+            <Link to="/" className="text-sm font-semibold tracking-tight text-[#111111] flex items-center gap-2">
+              {logoUrl ? (
+                <img src={logoUrl} alt="Logo" className="h-6 w-6 object-contain" />
+              ) : (
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: isHeritage ? '#B08D57' : 'var(--theme-accent)' }}
+                />
+              )}
+              <span className={isHeritage ? 'font-serif-editorial text-base' : undefined}>Portal SPMB</span>
+            </Link>
+            <Link to="/login" className="text-xs font-medium text-[#666666] hover:text-[#111111]">
+              ← Sudah Punya Akun
+            </Link>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center px-4 py-10">
+          <div className={`w-full max-w-[440px] space-y-6 ${isHeritage ? 'bg-white border border-[#E7E2D8] rounded-lg p-6 sm:p-8' : ''}`}>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-[#111111]">Buat Akun Pendaftaran</h1>
+              {isHeritage && (
+                <div className="h-[1.5px] w-12 mt-2" style={{ backgroundColor: '#B08D57' }} />
+              )}
+              <p className="text-sm text-[#666666] mt-2">
+                Langkah awal untuk mengisi formulir dan memantau status seleksi.
+              </p>
+            </div>
+
+            {registrationClosedReason && (
+              <div className="p-3.5 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] flex items-start gap-2.5 text-sm text-[#111111]">
+                <span className="h-2 w-2 rounded-full bg-amber-500 mt-1.5 flex-shrink-0" />
+                <span>{registrationClosedReason}</span>
+              </div>
+            )}
+
+            {error && (
+              <div className="p-3.5 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] flex items-start gap-2.5 text-sm text-[#111111]">
+                <span className="h-2 w-2 rounded-full bg-red-600 mt-1.5 flex-shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label htmlFor="fullName" className="block text-sm font-medium text-[#111111] mb-1.5">
+                  Nama Lengkap Siswa
+                </label>
+                <input
+                  id="fullName"
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  required
+                  autoComplete="name"
+                  className="w-full px-3.5 py-2.5 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                  placeholder="Nama lengkap sesuai akta"
+                  disabled={loading}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="email" className="block text-sm font-medium text-[#111111] mb-1.5">
+                  Email Aktif
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  autoComplete="email"
+                  className="w-full px-3.5 py-2.5 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                  placeholder="nama@email.com"
+                  disabled={loading}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="phoneNumber" className="block text-sm font-medium text-[#111111] mb-1.5">
+                  Nomor HP / WhatsApp
+                </label>
+                <input
+                  id="phoneNumber"
+                  type="tel"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  required
+                  autoComplete="tel"
+                  className="w-full px-3.5 py-2.5 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none tabular-nums"
+                  placeholder="08123456789"
+                  disabled={loading}
+                />
+                <p className="text-xs text-[#666666] mt-1">
+                  Digunakan untuk pengiriman notifikasi status pendaftaran via WhatsApp.
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="password" className="block text-sm font-medium text-[#111111] mb-1.5">
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    autoComplete="new-password"
+                    className="w-full px-3.5 py-2.5 pr-11 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                    placeholder="Minimal 6 karakter"
+                    disabled={loading}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#666666] hover:text-[#111111]"
+                    aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="confirmPassword" className="block text-sm font-medium text-[#111111] mb-1.5">
+                  Konfirmasi Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="confirmPassword"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                    autoComplete="new-password"
+                    className="w-full px-3.5 py-2.5 pr-11 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                    placeholder="Ulangi password"
+                    disabled={loading}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#666666] hover:text-[#111111]"
+                    aria-label={showConfirmPassword ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}
+                  >
+                    {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading || Boolean(registrationClosedReason)}
+                className="w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50 mt-2"
+                style={{
+                  backgroundColor: 'var(--theme-accent)',
+                  color: 'var(--theme-accent-fg)',
+                }}
+              >
+                {registrationClosedReason ? 'Pendaftaran Ditutup' : loading ? 'Memproses...' : 'Daftar Sekarang'}
+              </button>
+            </form>
+
+            <p className="text-center text-sm text-[#666666]">
+              Sudah punya akun?{' '}
+              <Link
+                to="/login"
+                className="font-semibold hover:underline"
+                style={{ color: 'var(--theme-accent)' }}
+              >
+                Masuk di sini
+              </Link>
+            </p>
+          </div>
+        </main>
       </div>
     );
   }

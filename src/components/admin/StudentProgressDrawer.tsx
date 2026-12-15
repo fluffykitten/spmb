@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
-import { sendWhatsAppNotification } from '../../lib/whatsappNotification';
+import { sendWhatsAppNotification, sendWhatsAppGroupNotification } from '../../lib/whatsappNotification';
 import { sendEmailNotification } from '../../lib/emailNotification';
 import { MonitoringStatusBadge } from './MonitoringStatusBadge';
 import type { MonitoringData } from './UserMonitoringTab';
@@ -155,6 +155,28 @@ export const StudentProgressDrawer: React.FC<StudentProgressDrawerProps> = ({
       if (updateError) throw updateError;
 
       const statusChanged = formStatus !== (student.form_status || 'draft');
+      if (statusChanged && ['approved', 'rejected', 'draft'].includes(formStatus)) {
+        const groupTemplateMap: Record<string, string> = {
+          approved: 'group_status_approved',
+          rejected: 'group_status_rejected',
+          draft: 'group_status_revision'
+        };
+        const groupTemplateKey = groupTemplateMap[formStatus];
+        if (groupTemplateKey) {
+          sendWhatsAppGroupNotification({
+            templateKey: groupTemplateKey,
+            applicantId: student.applicant_id,
+            variables: {
+              nama_lengkap: student.full_name || 'Calon Siswa',
+              registration_number: student.registration_number || 'Belum tersedia',
+              admin_comments: adminComments.trim() || 'Mohon periksa kembali data Anda.'
+            }
+          }).catch((grpErr) => {
+            console.warn('[StudentProgressDrawer] Group WhatsApp send failed:', grpErr);
+          });
+        }
+      }
+
       if (sendWhatsApp && statusChanged && (student.phone_number || student.email)) {
         const templateMap: Record<string, string> = {
           approved: 'application_approved',

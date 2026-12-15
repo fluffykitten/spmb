@@ -9,6 +9,8 @@ interface DynamicFormRendererProps {
   formData: Record<string, any>;
   errors: Record<string, string>;
   onChange: (name: string, value: any) => void;
+  minimalist?: boolean;
+  onBlurValidate?: (field: FormField) => void;
 }
 
 export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
@@ -16,12 +18,15 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
   formData,
   errors,
   onChange,
+  minimalist = false,
+  onBlurValidate,
 }) => {
   const { user } = useAuth();
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
-  const handleBlur = (fieldName: string) => {
-    setTouched({ ...touched, [fieldName]: true });
+  const handleBlur = (field: FormField) => {
+    setTouched((prev) => ({ ...prev, [field.name]: true }));
+    onBlurValidate?.(field);
   };
 
   const getFieldState = (field: FormField): 'valid' | 'invalid' | 'untouched' => {
@@ -69,13 +74,17 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
     const fieldState = getFieldState(field);
     const charCount = getCharacterCount(field);
 
-    const baseInputClasses = `w-full px-4 py-3 pr-10 border rounded-lg focus:ring-2 outline-none transition-all ${
-      error
-        ? 'border-red-500 focus:ring-red-200 focus:border-red-500'
-        : fieldState === 'valid'
-        ? 'border-emerald-500 focus:ring-emerald-200 focus:border-emerald-500'
-        : 'border-slate-300 focus:ring-blue-500 focus:border-transparent'
-    }`;
+    const baseInputClasses = minimalist
+      ? `w-full px-3.5 py-2.5 bg-white border rounded-lg text-[#111111] outline-none transition-colors ${
+          error ? 'border-red-600' : 'border-[#E5E5E5]'
+        }`
+      : `w-full px-4 py-3 pr-10 border rounded-lg focus:ring-2 outline-none transition-all ${
+          error
+            ? 'border-red-500 focus:ring-red-200 focus:border-red-500'
+            : fieldState === 'valid'
+            ? 'border-emerald-500 focus:ring-emerald-200 focus:border-emerald-500'
+            : 'border-slate-300 focus:ring-blue-500 focus:border-transparent'
+        }`;
 
     const commonProps = {
       id: field.name,
@@ -83,30 +92,45 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
       value: value,
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
         onChange(field.name, e.target.value),
-      onBlur: () => handleBlur(field.name),
+      onBlur: () => handleBlur(field),
       placeholder: field.placeholder,
       required: field.required,
       className: baseInputClasses
     };
 
-    const renderInputWithIcon = (input: React.ReactNode) => (
-      <div className="relative">
-        {input}
-        <div className="absolute right-3 top-1/2 -translate-y-1/2">
-          {fieldState === 'valid' && (
-            <CheckCircle className="h-5 w-5 text-emerald-500" />
-          )}
-          {fieldState === 'invalid' && (
-            <AlertCircle className="h-5 w-5 text-red-500" />
+    const renderInputWithIcon = (input: React.ReactNode) => {
+      if (minimalist) {
+        return (
+          <div>
+            {input}
+            {charCount && (
+              <div className="mt-1 text-right text-[11px] text-[#666666] tabular-nums">
+                {charCount}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      return (
+        <div className="relative">
+          {input}
+          <div className="absolute right-3 top-1/2 -translate-y-1/2">
+            {fieldState === 'valid' && (
+              <CheckCircle className="h-5 w-5 text-emerald-500" />
+            )}
+            {fieldState === 'invalid' && (
+              <AlertCircle className="h-5 w-5 text-red-500" />
+            )}
+          </div>
+          {charCount && (
+            <div className="absolute right-3 top-full mt-1 text-xs text-slate-500">
+              {charCount}
+            </div>
           )}
         </div>
-        {charCount && (
-          <div className="absolute right-3 top-full mt-1 text-xs text-slate-500">
-            {charCount}
-          </div>
-        )}
-      </div>
-    );
+      );
+    };
 
     switch (field.type) {
       case 'text':
@@ -158,6 +182,7 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
             name={field.name}
             value={value}
             onChange={(e) => onChange(field.name, e.target.value)}
+            onBlur={() => handleBlur(field)}
             required={field.required}
             className={baseInputClasses}
           >
@@ -179,7 +204,15 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
             {field.options?.map((option) => (
               <label
                 key={option.value}
-                className="flex items-center gap-3 p-3 border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer transition-colors"
+                className={
+                  minimalist
+                    ? `flex items-center gap-3 p-3 border rounded-lg cursor-pointer transition-colors ${
+                        value === option.value
+                          ? 'border-[#111111] bg-[#FAFAFA]'
+                          : 'border-[#E5E5E5] bg-white hover:bg-[#FAFAFA]'
+                      }`
+                    : 'flex items-center gap-3 p-3 border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer transition-colors'
+                }
               >
                 <input
                   type="radio"
@@ -187,10 +220,13 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
                   value={option.value}
                   checked={value === option.value}
                   onChange={(e) => onChange(field.name, e.target.value)}
+                  onBlur={() => handleBlur(field)}
                   required={field.required}
                   className="h-4 w-4 text-blue-600 focus:ring-blue-500"
                 />
-                <span className="text-slate-700">{option.label}</span>
+                <span className={minimalist ? 'text-sm text-[#111111]' : 'text-slate-700'}>
+                  {option.label}
+                </span>
               </label>
             ))}
           </div>
@@ -203,6 +239,7 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
             value={value}
             onChange={(url) => onChange(field.name, url)}
             userId={user.id}
+            minimalist={minimalist}
           />
         ) : null;
 
@@ -210,6 +247,38 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
         return null;
     }
   };
+
+  if (minimalist) {
+    return (
+      <div className="space-y-5">
+        {schema.map((field) => {
+          if (field.type === 'separator') {
+            return (
+              <div key={field.name} className="pt-4 border-t border-[#E5E5E5]">
+                <h3 className="text-sm font-semibold text-[#111111]">{field.label}</h3>
+              </div>
+            );
+          }
+
+          return (
+            <div key={field.name}>
+              <label htmlFor={field.name} className="block text-sm font-medium text-[#111111] mb-1.5">
+                {field.label}
+                {field.required && <span className="text-red-600 ml-1">*</span>}
+              </label>
+              {renderField(field)}
+              {errors[field.name] && (
+                <p className="mt-1.5 text-xs text-red-600">{errors[field.name]}</p>
+              )}
+              {!errors[field.name] && getFieldHint(field) && (
+                <p className="mt-1.5 text-xs text-[#666666]">{getFieldHint(field)}</p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-6">

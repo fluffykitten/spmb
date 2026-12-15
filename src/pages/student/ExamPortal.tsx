@@ -22,6 +22,7 @@ interface Attempt {
   status: string;
   started_at: string;
   submitted_at: string | null;
+  token_id?: string | null;
 }
 
 interface ExamResult {
@@ -164,10 +165,10 @@ export const ExamPortal: React.FC = () => {
       return;
     }
 
-    if (cleanedToken.length !== 5) {
+    if (cleanedToken.length < 3) {
       setTokenResult({
         success: false,
-        message: 'Kode token harus 5 karakter'
+        message: 'Kode token minimal 3 karakter'
       });
       return;
     }
@@ -226,6 +227,16 @@ export const ExamPortal: React.FC = () => {
 
     const exam = exams.find(e => e.id === examId);
     if (!exam) return;
+
+    const existingInProgress = (attempts[examId] || []).find((a) => a.status === 'in_progress');
+    if (existingInProgress) {
+      setTakingExam({
+        examId: exam.id,
+        examTitle: exam.title,
+        tokenId: existingInProgress.token_id || ''
+      });
+      return;
+    }
 
     try {
       console.log('Checking token access for exam:', examId);
@@ -473,7 +484,7 @@ export const ExamPortal: React.FC = () => {
           <div className="text-sm text-blue-800">
             <p className="font-semibold mb-1">Cara Menggunakan:</p>
             <ol className="list-decimal list-inside space-y-1">
-              <li>Dapatkan kode token 5 karakter dari admin</li>
+              <li>Dapatkan kode token ujian dari admin</li>
               <li>Masukkan kode di form di atas dan klik "Aktifkan"</li>
               <li>Jika berhasil, ujian akan muncul di daftar di bawah</li>
               <li>Klik "Mulai Ujian" untuk mengikuti ujian</li>
@@ -489,9 +500,10 @@ export const ExamPortal: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {exams.map((exam) => {
           const examAttempts = attempts[exam.id] || [];
+          const hasInProgress = examAttempts.some((a) => a.status === 'in_progress');
           const status = getExamStatus(exam.id);
           const StatusIcon = status.icon;
-          const canTakeExam = examAttempts.length < exam.max_attempts;
+          const canTakeExam = hasInProgress || examAttempts.length < exam.max_attempts;
 
           return (
             <div key={exam.id} className="bg-white rounded-xl border border-slate-200 p-6">
@@ -531,7 +543,11 @@ export const ExamPortal: React.FC = () => {
                   className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
                 >
                   <Play className="h-4 w-4" />
-                  {examAttempts.length > 0 ? 'Coba Lagi' : 'Mulai Ujian'}
+                  {hasInProgress
+                    ? 'Lanjutkan Ujian'
+                    : examAttempts.length > 0
+                      ? 'Coba Lagi'
+                      : 'Mulai Ujian'}
                 </button>
               ) : (
                 <button

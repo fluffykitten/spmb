@@ -29,25 +29,32 @@ import InterviewCriteriaSettings from './pages/admin/InterviewCriteriaSettings';
 import InterviewSessionPage from './pages/admin/InterviewSessionPage';
 import InterviewReportPage from './pages/admin/InterviewReportPage';
 import InterviewListPage from './pages/admin/InterviewListPage';
+import InterviewerPortalPage from './pages/interviewer/InterviewerPortalPage';
+import InterviewerSessionPublicPage from './pages/interviewer/InterviewerSessionPublicPage';
 import { StudentDashboard } from './pages/student/StudentDashboard';
 import { ApplicationForm } from './pages/student/ApplicationForm';
 import GenerateDocuments from './pages/student/GenerateDocuments';
+import { StudentDocuments } from './pages/student/StudentDocuments';
 import { InterviewBooking } from './pages/student/InterviewBooking';
 import { ExamPortal } from './pages/student/ExamPortal';
 import { StudentProfile } from './pages/student/StudentProfile';
 import { AcademicYearProvider } from './contexts/AcademicYearContext';
+import { ThemeProvider } from './contexts/ThemeContext';
 
 function App() {
   return (
     <Router>
-      <AuthProvider>
-        <AcademicYearProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <AcademicYearProvider>
           <Routes>
             <Route element={<SetupRoute />}>
               <Route path="/" element={<Landing />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
               <Route path="/setup" element={<SetupAdmin />} />
+              <Route path="/interviewer/:token" element={<InterviewerPortalPage />} />
+              <Route path="/interviewer/:token/session/:requestId" element={<InterviewerSessionPublicPage />} />
 
               <Route
                 path="/admin/*"
@@ -92,6 +99,7 @@ function App() {
               >
                 <Route path="dashboard" element={<StudentDashboard />} />
                 <Route path="application" element={<ApplicationForm />} />
+                <Route path="documents" element={<StudentDocuments />} />
                 <Route path="interview" element={<InterviewBooking />} />
                 <Route path="exams" element={<ExamPortal />} />
                 <Route path="generate" element={<GenerateDocuments />} />
@@ -102,8 +110,9 @@ function App() {
               <Route path="*" element={<Navigate to="/login" replace />} />
             </Route>
           </Routes>
-        </AcademicYearProvider>
-      </AuthProvider>
+          </AcademicYearProvider>
+        </AuthProvider>
+      </ThemeProvider>
     </Router>
   );
 }

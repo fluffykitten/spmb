@@ -157,7 +157,7 @@ CREATE POLICY "app_config_public_read" ON public.app_config
       'whatsapp_contact', 'registration_open', 'registration_start', 'registration_end',
       'max_quota', 'registration_message', 'login_announcement', 'interview_location',
       'interview_start_hour', 'interview_end_hour', 'interview_min_days_notice',
-      'interview_duration_options'
+      'interview_duration_options', 'ui_theme', 'ui_accent_color'
     )
     OR private.is_admin()
   );
@@ -1112,12 +1112,27 @@ BEGIN
   SELECT COUNT(*)::int INTO v_unassigned
   FROM public.applicants a
   WHERE a.registration_batch_id IS NULL
+    AND (v_batch.academic_year_id IS NULL OR a.academic_year_id = v_batch.academic_year_id)
     AND (v_batch.start_date IS NULL OR a.created_at::date >= v_batch.start_date)
     AND (v_batch.end_date IS NULL OR a.created_at::date <= v_batch.end_date);
 
   SELECT
-    COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM public.payment_records pr WHERE pr.applicant_id = a.id))::int,
-    COUNT(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM public.payment_records pr WHERE pr.applicant_id = a.id))::int
+    COUNT(*) FILTER (
+      WHERE (
+        SELECT COUNT(DISTINCT pr.payment_type)
+        FROM public.payment_records pr
+        WHERE pr.applicant_id = a.id
+          AND pr.payment_type IN ('entrance_fee', 'administration_fee')
+      ) >= 2
+    )::int,
+    COUNT(*) FILTER (
+      WHERE (
+        SELECT COUNT(DISTINCT pr.payment_type)
+        FROM public.payment_records pr
+        WHERE pr.applicant_id = a.id
+          AND pr.payment_type IN ('entrance_fee', 'administration_fee')
+      ) < 2
+    )::int
   INTO v_with_payment, v_without_payment
   FROM public.applicants a
   WHERE a.registration_batch_id = p_batch_id;
@@ -1164,6 +1179,7 @@ BEGIN
   UPDATE public.applicants a
   SET registration_batch_id = p_batch_id, updated_at = NOW()
   WHERE a.registration_batch_id IS NULL
+    AND (v_batch.academic_year_id IS NULL OR a.academic_year_id = v_batch.academic_year_id)
     AND (v_batch.start_date IS NULL OR a.created_at::date >= v_batch.start_date)
     AND (v_batch.end_date IS NULL OR a.created_at::date <= v_batch.end_date);
 
@@ -1209,7 +1225,12 @@ BEGIN
   FOR v_app IN
     SELECT id FROM public.applicants WHERE registration_batch_id = p_batch_id
   LOOP
-    IF EXISTS (SELECT 1 FROM public.payment_records WHERE applicant_id = v_app.id) THEN
+    IF (
+      SELECT COUNT(DISTINCT payment_type)
+      FROM public.payment_records
+      WHERE applicant_id = v_app.id
+        AND payment_type IN ('entrance_fee', 'administration_fee')
+    ) >= 2 THEN
       v_existing := v_existing + 1;
     ELSE
       INSERT INTO public.payment_records (applicant_id, payment_type, total_amount)

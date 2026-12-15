@@ -28,7 +28,7 @@ import {
   Mail,
   Loader2
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { exportMonitoringToExcel } from '../../lib/excelExport';
 
 export interface MonitoringData {
   profile_id: string;
@@ -120,6 +120,7 @@ export const UserMonitoringTab: React.FC = () => {
   const [wawancaraMap, setWawancaraMap] = useState<Record<string, { status: string; score: number }>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const [quickTab, setQuickTab] = useState<QuickTab>('all');
@@ -402,43 +403,18 @@ export const UserMonitoringTab: React.FC = () => {
     }
   };
 
-  const exportToExcel = () => {
-    const exportData = filteredData.map((item, index) => {
-      const wawancara = item.applicant_id ? wawancaraMap[item.applicant_id] : undefined;
-      return {
-        No: index + 1,
-        'Nama Lengkap': item.full_name || 'N/A',
-        Email: item.email || 'N/A',
-        'No. HP': item.phone_number || 'N/A',
-        'No. Registrasi': item.registration_number || 'N/A',
-        'Status Formulir': item.form_status || 'Belum Ada',
-        'Tanggal Daftar': item.application_date
-          ? new Date(item.application_date).toLocaleDateString('id-ID')
-          : 'N/A',
-        'Dokumen Diunduh': `${item.documents_downloaded_count}/${item.total_documents_count}`,
-        'Status Wawancara': item.interview_status || 'Belum Dijadwalkan',
-        'Nilai Wawancara': item.interview_score ?? 'N/A',
-        'Sesi Wawancara': wawancara?.status || 'N/A',
-        'Skor Sesi Wawancara': wawancara?.status === 'completed' ? wawancara.score.toFixed(2) : 'N/A',
-        'Status Ujian': item.exam_status || 'Belum Ujian',
-        'Percobaan Ujian': item.exam_attempts_count || 0,
-        'Nilai Ujian': item.exam_score ?? 'N/A',
-        'Status Uang Masuk': item.entrance_fee_status || 'N/A',
-        'Uang Masuk Dibayar': item.entrance_fee_paid || 0,
-        'Total Uang Masuk': item.entrance_fee_total || 0,
-        'Status Biaya Admin': item.administration_fee_status || 'N/A',
-        'Biaya Admin Dibayar': item.administration_fee_paid || 0,
-        'Total Biaya Admin': item.administration_fee_total || 0,
-        'Nilai Akhir': item.final_score ?? 'N/A'
-      };
-    });
-
-    const worksheet = XLSX.utils.json_to_sheet(exportData);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'User Monitoring');
-
-    const date = new Date().toISOString().split('T')[0];
-    XLSX.writeFile(workbook, `Monitoring_Siswa_${date}.xlsx`);
+  const exportToExcel = async () => {
+    try {
+      setExporting(true);
+      await exportMonitoringToExcel(filteredData, wawancaraMap);
+      setToastMsg(`Berhasil mengekspor ${filteredData.length} data monitoring ke Excel.`);
+      setTimeout(() => setToastMsg(null), 3000);
+    } catch (err) {
+      console.error('Export monitoring error:', err);
+      setError('Gagal mengekspor data monitoring ke Excel.');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const activeFilterCount = Object.values(filters).filter((v) => v !== 'all').length;
@@ -585,10 +561,11 @@ export const UserMonitoringTab: React.FC = () => {
           <button
             type="button"
             onClick={exportToExcel}
-            className="px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors flex items-center gap-2 text-sm font-medium"
+            disabled={exporting || filteredData.length === 0}
+            className="px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors flex items-center gap-2 text-sm font-medium disabled:opacity-50"
           >
             <Download className="h-4 w-4" />
-            Export Excel
+            {exporting ? 'Mengekspor...' : 'Export Excel'}
           </button>
         </div>
       </div>

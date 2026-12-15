@@ -8,6 +8,7 @@ interface Criteria {
     description: string;
     weight: number;
     scoring_rubric: string;
+    quick_tags?: string[];
     sort_order: number;
     is_active: boolean;
 }
@@ -19,6 +20,7 @@ interface Question {
     answer_guide: string;
     ai_rubric: string;
     scoring_rubric: string;
+    quick_tags?: string[];
     sort_order: number;
     is_active: boolean;
 }
@@ -68,6 +70,7 @@ export default function InterviewCriteriaSettings() {
                 description: data.description || '',
                 weight: data.weight || 5,
                 scoring_rubric: data.scoring_rubric || '',
+                quick_tags: data.quick_tags || [],
                 sort_order: data.sort_order || 0,
                 is_active: data.is_active !== false,
             };
@@ -105,6 +108,7 @@ export default function InterviewCriteriaSettings() {
                 answer_guide: data.answer_guide || '',
                 ai_rubric: data.ai_rubric || '',
                 scoring_rubric: data.scoring_rubric || '',
+                quick_tags: data.quick_tags || [],
                 sort_order: data.sort_order || 0,
                 is_active: data.is_active !== false,
             };
@@ -201,6 +205,18 @@ export default function InterviewCriteriaSettings() {
                                                 )}
                                             </div>
                                             <p className="text-sm text-gray-500 mt-0.5">{c.description}</p>
+                                            {Array.isArray(c.quick_tags) && c.quick_tags.length > 0 && (
+                                                <div className="flex flex-wrap gap-1 mt-1.5">
+                                                    {c.quick_tags.map((tag) => (
+                                                        <span
+                                                            key={tag}
+                                                            className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200"
+                                                        >
+                                                            {tag}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </div>
                                         <div className="flex items-center gap-4 text-sm">
                                             <span className="bg-teal-50 text-teal-700 px-3 py-1 rounded-full font-medium">
@@ -270,6 +286,18 @@ export default function InterviewCriteriaSettings() {
                                                                                 <p className="text-xs text-gray-500">{q.answer_guide}</p>
                                                                             </div>
                                                                         )}
+                                                                        {Array.isArray(q.quick_tags) && q.quick_tags.length > 0 && (
+                                                                            <div className="flex flex-wrap gap-1 mt-1.5">
+                                                                                {q.quick_tags.map((tag) => (
+                                                                                    <span
+                                                                                        key={tag}
+                                                                                        className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200"
+                                                                                    >
+                                                                                        {tag}
+                                                                                    </span>
+                                                                                ))}
+                                                                            </div>
+                                                                        )}
                                                                     </div>
                                                                     <div className="flex items-center gap-1 flex-shrink-0">
                                                                         <button className="p-1 rounded hover:bg-blue-50 text-gray-400 hover:text-blue-500" onClick={() => setEditingQuestion(q)}>
@@ -324,6 +352,7 @@ function CriteriaForm({ criteria, onSave, onCancel, nextOrder }: {
     const [description, setDescription] = useState(criteria?.description || '');
     const [weight, setWeight] = useState(criteria?.weight || 5);
     const [scoringRubric, setScoringRubric] = useState(criteria?.scoring_rubric || '');
+    const [quickTagsText, setQuickTagsText] = useState((criteria?.quick_tags || []).join(', '));
     const [isActive, setIsActive] = useState(criteria?.is_active ?? true);
 
     return (
@@ -377,6 +406,20 @@ function CriteriaForm({ criteria, onSave, onCancel, nextOrder }: {
                     placeholder="Skor 1: Kurang&#10;Skor 2: Cukup&#10;Skor 3: Baik&#10;Skor 4: Sangat Baik&#10;Skor 5: Istimewa"
                 />
             </div>
+            <div className="mt-3">
+                <label className="block text-xs font-medium text-gray-600 mb-1">
+                    Tag Cepat Observasi (Opsional — pisahkan dengan koma)
+                </label>
+                <input
+                    value={quickTagsText}
+                    onChange={(e) => setQuickTagsText(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:ring-2 focus:ring-teal-500 focus:border-transparent"
+                    placeholder="Contoh: Sopan & komunikatif, Percaya diri, Perlu pendampingan"
+                />
+                <p className="text-[11px] text-gray-500 mt-1">
+                    Menjadi tombol 1-ketuk di halaman pewawancara. Jika dikosongkan, sistem otomatis memakai preset Bahasa Indonesia bawaan.
+                </p>
+            </div>
             <div className="flex justify-end gap-2 mt-3">
                 <button onClick={onCancel} className="px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">
                     <X className="w-4 h-4 inline mr-1" /> Batal
@@ -385,6 +428,10 @@ function CriteriaForm({ criteria, onSave, onCancel, nextOrder }: {
                     onClick={() => onSave({
                         ...(criteria ? { id: criteria.id } : {}),
                         name, description, weight, scoring_rubric: scoringRubric,
+                        quick_tags: quickTagsText
+                            .split(',')
+                            .map((t) => t.trim())
+                            .filter((t) => t.length > 0),
                         sort_order: criteria?.sort_order || nextOrder || 0,
                         is_active: isActive
                     })}
@@ -412,6 +459,7 @@ function QuestionForm({ question, criteriaId, onSave, onCancel, nextOrder }: {
     const [answerGuide, setAnswerGuide] = useState(question?.answer_guide || '');
     const [scoringRubric, setScoringRubric] = useState(question?.scoring_rubric || '');
     const [aiRubric, setAiRubric] = useState(question?.ai_rubric || '');
+    const [quickTagsText, setQuickTagsText] = useState((question?.quick_tags || []).join(', '));
 
     return (
         <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg mb-2">
@@ -454,6 +502,17 @@ function QuestionForm({ question, criteriaId, onSave, onCancel, nextOrder }: {
                     placeholder="Instruksi khusus untuk AI dalam mengevaluasi jawaban"
                 />
             </div>
+            <div className="mt-2">
+                <label className="block text-xs font-medium text-gray-600 mb-1">
+                    Tag Cepat Khusus Pertanyaan (Opsional — pisahkan dengan koma)
+                </label>
+                <input
+                    value={quickTagsText}
+                    onChange={(e) => setQuickTagsText(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:ring-2 focus:ring-teal-500 focus:border-transparent"
+                    placeholder="Contoh: Menjawab benar & cepat, Mengetahui wawasan tambahan, Belum tahu"
+                />
+            </div>
             <div className="flex justify-end gap-2 mt-2">
                 <button onClick={onCancel} className="px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-100 rounded-lg">Batal</button>
                 <button
@@ -464,6 +523,10 @@ function QuestionForm({ question, criteriaId, onSave, onCancel, nextOrder }: {
                         answer_guide: answerGuide,
                         ai_rubric: aiRubric,
                         scoring_rubric: scoringRubric,
+                        quick_tags: quickTagsText
+                            .split(',')
+                            .map((t) => t.trim())
+                            .filter((t) => t.length > 0),
                         sort_order: question?.sort_order || nextOrder || 0,
                         is_active: question?.is_active ?? true,
                     })}

@@ -289,6 +289,7 @@ CREATE TABLE IF NOT EXISTS public.database_backups (
   tables_included TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   file_path TEXT,
   file_size BIGINT,
+  gdrive_file_id TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'completed', 'failed')),
   created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   error_message TEXT,
@@ -308,6 +309,8 @@ CREATE TABLE IF NOT EXISTS public.interviewers (
   email_notifications BOOLEAN NOT NULL DEFAULT TRUE,
   whatsapp_notifications BOOLEAN NOT NULL DEFAULT TRUE,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  access_token TEXT UNIQUE DEFAULT encode(gen_random_bytes(24), 'hex'),
+  access_token_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -416,6 +419,7 @@ CREATE TABLE IF NOT EXISTS public.wawancara_criteria (
   description TEXT NOT NULL DEFAULT '',
   weight INTEGER NOT NULL DEFAULT 5 CHECK (weight >= 1 AND weight <= 10),
   scoring_rubric TEXT NOT NULL DEFAULT '',
+  quick_tags TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   sort_order INTEGER NOT NULL DEFAULT 0,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -428,6 +432,7 @@ CREATE TABLE IF NOT EXISTS public.wawancara_question_bank (
   answer_guide TEXT NOT NULL DEFAULT '',
   ai_rubric TEXT NOT NULL DEFAULT '',
   scoring_rubric TEXT NOT NULL DEFAULT '',
+  quick_tags TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   sort_order INTEGER NOT NULL DEFAULT 0,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
