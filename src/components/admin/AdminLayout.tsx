@@ -23,11 +23,14 @@ import {
   Settings,
   Menu,
   Activity,
-  GraduationCap
+  GraduationCap,
+  KeyRound
 } from 'lucide-react';
+import { AdminChangePasswordModal } from './AdminChangePasswordModal';
 
 export const AdminLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const { signOut, user } = useAuth();
   const { isEditorial, isHeritage } = useTheme();
   const { allYears, selectedYearId, setSelectedYearId } = useAcademicYear();
@@ -72,7 +75,7 @@ export const AdminLayout: React.FC = () => {
     <div
       className={
         isEditorial
-          ? `min-h-screen text-[#111111] ${isHeritage ? 'bg-[#FAF8F5]' : 'bg-white'}`
+          ? `min-h-screen ${isHeritage ? 'bg-[#FAF8F5] text-[#1C1917]' : 'bg-[#F7F8FA] text-slate-900'}`
           : 'min-h-screen bg-slate-50'
       }
     >
@@ -83,11 +86,11 @@ export const AdminLayout: React.FC = () => {
         isEditorial
           ? isHeritage
             ? 'bg-[#F5F1E8] border-r border-[#E7E2D8]'
-            : 'bg-[#FAFAFA] border-r border-[#E5E5E5]'
+            : 'bg-white border-r border-slate-200'
           : 'bg-white border-r border-slate-200'
       } ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="h-full flex flex-col">
-          <div className={`p-6 border-b ${isEditorial ? 'border-[#E5E5E5]' : 'border-slate-200'}`}>
+          <div className={`p-6 border-b ${isEditorial ? (isHeritage ? 'border-[#E7E2D8]' : 'border-slate-200') : 'border-slate-200'}`}>
             {isEditorial ? (
               <div className="flex items-center gap-2.5">
                 <span
@@ -136,32 +139,47 @@ export const AdminLayout: React.FC = () => {
                   onClick={() => setSidebarOpen(false)}
                   className={
                     isEditorial
-                      ? `flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
+                      ? `flex items-center gap-3 px-3 py-2 rounded-xl text-sm transition-colors ${
                           isActive
-                            ? 'bg-white border border-[#E5E5E5] font-semibold text-[#111111]'
-                            : 'text-[#666666] hover:text-[#111111] hover:bg-white/60'
+                            ? 'font-semibold'
+                            : isHeritage
+                              ? 'font-medium text-[#57534E] hover:text-[#1C1917] hover:bg-white/70'
+                              : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
                         }`
                       : `flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${isActive
                         ? 'bg-blue-50 text-blue-600'
                         : 'text-slate-600 hover:bg-slate-50'
                         }`
                   }
+                  style={
+                    isEditorial && isActive
+                      ? {
+                          backgroundColor: 'var(--theme-accent-soft)',
+                          color: 'var(--theme-accent)',
+                        }
+                      : undefined
+                  }
                 >
-                  <Icon
-                    className="h-4 w-4 flex-shrink-0"
-                    style={isEditorial && isActive ? { color: 'var(--theme-accent)' } : undefined}
-                  />
-                  <span className="font-medium text-sm">{item.label}</span>
+                  <Icon className="h-4 w-4 flex-shrink-0" />
+                  <span className="text-sm">{item.label}</span>
                 </Link>
               );
             })}
           </nav>
 
-          <div className={`p-4 border-t ${isEditorial ? 'border-[#E5E5E5]' : 'border-slate-200'}`}>
-            <div className={`rounded-lg p-3.5 mb-3 ${isEditorial ? 'bg-white border border-[#E5E5E5]' : 'bg-slate-50 p-4'}`}>
-              <p className={`text-xs mb-1 ${isEditorial ? 'text-[#666666]' : 'text-slate-500'}`}>Logged in as</p>
-              <p className={`text-sm font-medium truncate ${isEditorial ? 'text-[#111111]' : 'text-slate-800'}`}>{user?.email}</p>
+          <div className={`p-4 border-t ${isEditorial ? (isHeritage ? 'border-[#E7E2D8]' : 'border-slate-200') : 'border-slate-200'}`}>
+            <div className={`rounded-xl p-3.5 mb-3 ${isEditorial ? (isHeritage ? 'bg-white/80 border border-[#E7E2D8]' : 'bg-slate-50 border border-slate-200/80') : 'bg-slate-50 p-4'}`}>
+              <p className={`text-xs mb-1 ${isEditorial ? 'text-slate-500' : 'text-slate-500'}`}>Logged in as</p>
+              <p className={`text-sm font-medium truncate ${isEditorial ? 'text-slate-900' : 'text-slate-800'}`}>{user?.email}</p>
             </div>
+            <button
+              type="button"
+              onClick={() => setChangePasswordOpen(true)}
+              className="w-full flex items-center gap-3 px-4 py-2 text-slate-700 hover:bg-slate-100 rounded-lg transition-colors mb-1"
+            >
+              <KeyRound className="h-4 w-4" />
+              <span className="font-medium text-sm">Ganti Password</span>
+            </button>
             <button
               onClick={handleLogout}
               className="w-full flex items-center gap-3 px-4 py-2.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
@@ -174,7 +192,7 @@ export const AdminLayout: React.FC = () => {
       </aside>
 
       <div className="lg:pl-64">
-        <header className={`sticky top-0 z-30 border-b ${isEditorial ? 'bg-white border-[#E5E5E5]' : 'bg-white border-slate-200'}`}>
+        <header className={`sticky top-0 z-30 border-b backdrop-blur-sm ${isEditorial ? (isHeritage ? 'bg-[#FAF8F5]/95 border-[#E7E2D8]' : 'bg-white/95 border-slate-200') : 'bg-white border-slate-200'}`}>
           <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
             <button
               onClick={() => setSidebarOpen(true)}
@@ -215,6 +233,10 @@ export const AdminLayout: React.FC = () => {
           <Outlet />
         </main>
       </div>
+
+      {changePasswordOpen && (
+        <AdminChangePasswordModal onClose={() => setChangePasswordOpen(false)} />
+      )}
     </div>
   );
 };

@@ -1,16 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { Settings, School, Mail, Palette, Image, Users, AlertCircle, Calendar, Copy, Link2, RefreshCw, ExternalLink } from 'lucide-react';
+import { Settings, School, Mail, Palette, Image, Users, AlertCircle, CheckCircle, Calendar, Copy, Link2, RefreshCw, ExternalLink } from 'lucide-react';
 
 import { ThemeSettings } from '../../components/admin/ThemeSettings';
+import { EmailTemplatesManager } from '../../components/admin/EmailTemplatesManager';
 import {
   buildInterviewerPortalUrl,
   buildInterviewerWhatsAppUrl,
   regenerateInterviewerToken,
 } from '../../lib/interviewerPortal';
 
-type TabType = 'system' | 'identity' | 'slideshow' | 'theme' | 'status' | 'email' | 'interviewers';
+type TabType = 'system' | 'identity' | 'slideshow' | 'theme' | 'email' | 'interviewers';
 
 export const Configuration: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabType>('system');
@@ -21,7 +22,6 @@ export const Configuration: React.FC = () => {
     { id: 'slideshow' as TabType, label: 'Slideshow', icon: Image },
     { id: 'theme' as TabType, label: 'Tampilan & Tema', icon: Palette },
     { id: 'interviewers' as TabType, label: 'Interviewers', icon: Users },
-    { id: 'status' as TabType, label: 'Status Management', icon: Calendar },
     { id: 'email' as TabType, label: 'Email Templates', icon: Mail }
   ];
 
@@ -60,8 +60,7 @@ export const Configuration: React.FC = () => {
         {activeTab === 'slideshow' && <SlideshowManager />}
         {activeTab === 'theme' && <ThemeSettings />}
         {activeTab === 'interviewers' && <InterviewersManager />}
-        {activeTab === 'status' && <StatusManagement />}
-        {activeTab === 'email' && <EmailTemplates />}
+        {activeTab === 'email' && <EmailTemplatesManager />}
       </div>
     </div>
   );
@@ -77,7 +76,6 @@ const SystemSettings: React.FC<SystemSettingsProps> = ({ onOpenIdentity }) => {
     registration_open: true,
     registration_start: '',
     registration_end: '',
-    max_quota: 100,
     registration_message: '',
     interview_location: 'Ruang Wawancara Sekolah',
     interview_start_hour: '08:00',
@@ -87,6 +85,7 @@ const SystemSettings: React.FC<SystemSettingsProps> = ({ onOpenIdentity }) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
     fetchSettings();
@@ -121,9 +120,29 @@ const SystemSettings: React.FC<SystemSettingsProps> = ({ onOpenIdentity }) => {
   };
 
   const handleSave = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    if (
+      settings.registration_start &&
+      settings.registration_end &&
+      settings.registration_start > settings.registration_end
+    ) {
+      setErrorMsg('Tanggal berakhir pendaftaran tidak boleh lebih awal dari tanggal mulai.');
+      return;
+    }
+
+    if (
+      settings.interview_start_hour &&
+      settings.interview_end_hour &&
+      settings.interview_start_hour >= settings.interview_end_hour
+    ) {
+      setErrorMsg('Jam selesai wawancara harus lebih akhir dari jam mulai.');
+      return;
+    }
+
     try {
       setSaving(true);
-      setErrorMsg(null);
 
       const nowIso = new Date().toISOString();
       const updates = Object.entries(settings).map(([key, value]) => ({
@@ -138,12 +157,10 @@ const SystemSettings: React.FC<SystemSettingsProps> = ({ onOpenIdentity }) => {
 
       if (error) throw error;
 
-      alert('Pengaturan sistem berhasil disimpan!');
+      setSuccessMsg('Pengaturan sistem berhasil disimpan!');
     } catch (error) {
       console.error('Error saving settings:', error);
-      const message = 'Gagal menyimpan pengaturan: ' + (error as Error).message;
-      setErrorMsg(message);
-      alert(message);
+      setErrorMsg('Gagal menyimpan pengaturan: ' + (error as Error).message);
     } finally {
       setSaving(false);
     }
@@ -159,6 +176,13 @@ const SystemSettings: React.FC<SystemSettingsProps> = ({ onOpenIdentity }) => {
         <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
           <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
           <p className="text-sm text-red-800">{errorMsg}</p>
+        </div>
+      )}
+
+      {successMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex items-start gap-3">
+          <CheckCircle className="h-5 w-5 text-emerald-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-emerald-800">{successMsg}</p>
         </div>
       )}
 
@@ -247,22 +271,13 @@ const SystemSettings: React.FC<SystemSettingsProps> = ({ onOpenIdentity }) => {
             </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">
-              Kuota Maksimal
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={settings.max_quota}
-              onChange={(e) => {
-                const parsed = parseInt(e.target.value, 10);
-                setSettings({ ...settings, max_quota: Number.isNaN(parsed) ? 0 : Math.max(0, parsed) });
-              }}
-              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-              placeholder="100"
-            />
-          </div>
+          <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5">
+            Kuota penerimaan dan jadwal per gelombang dikelola secara terpisah di menu{' '}
+            <Link to="/admin/batches" className="text-blue-600 font-medium hover:underline">
+              Gelombang Pendaftaran
+            </Link>
+            .
+          </p>
         </div>
       </div>
 
@@ -346,298 +361,6 @@ const SystemSettings: React.FC<SystemSettingsProps> = ({ onOpenIdentity }) => {
   );
 };
 
-const StatusManagement: React.FC = () => {
-  return (
-    <div className="bg-white rounded-xl border border-slate-200 p-6">
-      <div className="space-y-6">
-        <div>
-          <h3 className="text-lg font-semibold text-slate-800 mb-4">Status Aplikasi</h3>
-          <p className="text-sm text-slate-600 mb-4">
-            Kelola status yang tersedia untuk aplikasi pendaftaran siswa.
-          </p>
-        </div>
-
-        <div className="space-y-3">
-          {[
-            { key: 'draft', label: 'Draft', color: 'bg-slate-100 text-slate-700', description: 'Aplikasi masih dalam draft' },
-            { key: 'submitted', label: 'Submitted', color: 'bg-blue-100 text-blue-700', description: 'Aplikasi telah disubmit' },
-            { key: 'review', label: 'Review', color: 'bg-amber-100 text-amber-700', description: 'Sedang dalam proses review' },
-            { key: 'approved', label: 'Approved', color: 'bg-emerald-100 text-emerald-700', description: 'Aplikasi diterima' },
-            { key: 'rejected', label: 'Rejected', color: 'bg-red-100 text-red-700', description: 'Aplikasi ditolak' }
-          ].map((status) => (
-            <div key={status.key} className="flex items-center justify-between p-4 border border-slate-200 rounded-lg">
-              <div className="flex items-center gap-4">
-                <span className={`px-3 py-1.5 rounded-full font-medium ${status.color}`}>
-                  {status.label}
-                </span>
-                <div>
-                  <div className="text-sm font-medium text-slate-800">{status.description}</div>
-                  <div className="text-xs text-slate-500">Key: {status.key}</div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
-          <p className="text-sm text-amber-900">
-            <strong>Note:</strong> Customizable status management akan tersedia di versi mendatang. Status default sudah mencakup workflow SPMB yang umum digunakan.
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-interface EmailTemplateRecord {
-  id: string;
-  template_key: string;
-  name: string;
-  subject: string;
-  html_body: string;
-  text_body: string;
-  is_active: boolean;
-}
-
-const EmailTemplates: React.FC = () => {
-  const [templates, setTemplates] = useState<EmailTemplateRecord[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [formState, setFormState] = useState({
-    name: '',
-    subject: '',
-    html_body: '',
-    text_body: '',
-    is_active: true
-  });
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetchTemplates();
-  }, []);
-
-  const selectTemplate = (tpl: EmailTemplateRecord) => {
-    setSelectedId(tpl.id);
-    setFormState({
-      name: tpl.name,
-      subject: tpl.subject,
-      html_body: tpl.html_body,
-      text_body: tpl.text_body,
-      is_active: tpl.is_active
-    });
-  };
-
-  const fetchTemplates = async () => {
-    try {
-      setLoading(true);
-      setErrorMsg(null);
-      const { data, error } = await supabase
-        .from('email_templates')
-        .select('id, template_key, name, subject, html_body, text_body, is_active')
-        .order('created_at', { ascending: true });
-
-      if (error) throw error;
-      const list = (data || []) as EmailTemplateRecord[];
-      setTemplates(list);
-      if (list.length > 0) {
-        const current = list.find((t) => t.id === selectedId) || list[0];
-        selectTemplate(current);
-      }
-    } catch (error) {
-      console.error('Error fetching email templates:', error);
-      setErrorMsg('Gagal memuat template email: ' + (error as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedId) return;
-
-    try {
-      setSaving(true);
-      setErrorMsg(null);
-      const { error } = await supabase
-        .from('email_templates')
-        .update({
-          name: formState.name,
-          subject: formState.subject,
-          html_body: formState.html_body,
-          text_body: formState.text_body,
-          is_active: formState.is_active,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', selectedId);
-
-      if (error) throw error;
-      await fetchTemplates();
-      alert('Template email berhasil disimpan!');
-    } catch (error) {
-      console.error('Error saving email template:', error);
-      const message = 'Gagal menyimpan template email: ' + (error as Error).message;
-      setErrorMsg(message);
-      alert(message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const selectedTemplate = templates.find((t) => t.id === selectedId) || null;
-
-  if (loading) {
-    return <div className="text-slate-600">Memuat template email...</div>;
-  }
-
-  return (
-    <div className="space-y-6">
-      {errorMsg && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
-          <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-red-800">{errorMsg}</p>
-        </div>
-      )}
-
-      {templates.length === 0 ? (
-        <div className="bg-white rounded-xl border border-slate-200 p-12 text-center">
-          <Mail className="h-12 w-12 text-slate-400 mx-auto mb-3" />
-          <p className="text-slate-600">Belum ada template email di database.</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2 h-fit">
-            <h3 className="text-sm font-semibold text-slate-700 px-2 pb-2 border-b border-slate-100">
-              Daftar Template Email
-            </h3>
-            {templates.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => selectTemplate(tpl)}
-                className={`w-full text-left p-3 rounded-lg border transition-colors ${
-                  selectedId === tpl.id
-                    ? 'bg-blue-50 border-blue-200 text-blue-900'
-                    : 'bg-white border-transparent hover:bg-slate-50 text-slate-700'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-sm">{tpl.name}</span>
-                  <span
-                    className={`text-xs px-2 py-0.5 rounded-full ${
-                      tpl.is_active
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {tpl.is_active ? 'Aktif' : 'Nonaktif'}
-                  </span>
-                </div>
-                <div className="text-xs text-slate-500 mt-1 font-mono">{tpl.template_key}</div>
-              </button>
-            ))}
-          </div>
-
-          {selectedTemplate && (
-            <form
-              onSubmit={handleSave}
-              className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-800">{selectedTemplate.name}</h3>
-                  <p className="text-xs text-slate-500 font-mono">Key: {selectedTemplate.template_key}</p>
-                </div>
-                <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={formState.is_active}
-                    onChange={(e) => setFormState({ ...formState, is_active: e.target.checked })}
-                    className="h-4 w-4 text-blue-600 border-slate-300 rounded"
-                  />
-                  Aktif
-                </label>
-              </div>
-
-              {selectedTemplate.template_key === 'interview_assigned' && (
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-900">
-                  <strong>Variabel tersedia:</strong>{' '}
-                  <code>{'{{interviewer_name}}'}</code>, <code>{'{{student_name}}'}</code>,{' '}
-                  <code>{'{{registration_number}}'}</code>, <code>{'{{interview_date}}'}</code>,{' '}
-                  <code>{'{{interview_time}}'}</code>, <code>{'{{interview_type}}'}</code>,{' '}
-                  <code>{'{{meeting_link}}'}</code>, <code>{'{{admin_notes}}'}</code>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Nama Template *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formState.name}
-                  onChange={(e) => setFormState({ ...formState, name: e.target.value })}
-                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Subjek Email *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formState.subject}
-                  onChange={(e) => setFormState({ ...formState, subject: e.target.value })}
-                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  HTML Body *
-                </label>
-                <textarea
-                  required
-                  rows={6}
-                  value={formState.html_body}
-                  onChange={(e) => setFormState({ ...formState, html_body: e.target.value })}
-                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Plain Text Body *
-                </label>
-                <textarea
-                  required
-                  rows={5}
-                  value={formState.text_body}
-                  onChange={(e) => setFormState({ ...formState, text_body: e.target.value })}
-                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono text-xs"
-                />
-              </div>
-
-              <div className="flex justify-end pt-2">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
-                >
-                  {saving ? 'Menyimpan...' : 'Simpan Template'}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-      )}
-    </div>
-  );
-};
-
 const SchoolIdentity: React.FC = () => {
   const [identity, setIdentity] = useState({
     school_name: '',
@@ -660,6 +383,7 @@ const SchoolIdentity: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [activeAcademicYearName, setActiveAcademicYearName] = useState<string | null>(null);
 
   useEffect(() => {
@@ -705,6 +429,7 @@ const SchoolIdentity: React.FC = () => {
     try {
       setSaving(true);
       setErrorMsg(null);
+      setSuccessMsg(null);
 
       const nowIso = new Date().toISOString();
       const updates = Object.entries(identity).map(([key, value]) => ({
@@ -719,12 +444,10 @@ const SchoolIdentity: React.FC = () => {
 
       if (error) throw error;
 
-      alert('Identitas sekolah berhasil disimpan! Perubahan akan terlihat di homepage.');
+      setSuccessMsg('Identitas sekolah berhasil disimpan! Perubahan akan terlihat di homepage.');
     } catch (error) {
       console.error('Error saving identity:', error);
-      const message = 'Gagal menyimpan identitas sekolah: ' + (error as Error).message;
-      setErrorMsg(message);
-      alert(message);
+      setErrorMsg('Gagal menyimpan identitas sekolah: ' + (error as Error).message);
     } finally {
       setSaving(false);
     }
@@ -746,6 +469,13 @@ const SchoolIdentity: React.FC = () => {
         <div className="mb-6 bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
           <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
           <p className="text-sm text-red-800">{errorMsg}</p>
+        </div>
+      )}
+
+      {successMsg && (
+        <div className="mb-6 bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex items-start gap-3">
+          <CheckCircle className="h-5 w-5 text-emerald-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-emerald-800">{successMsg}</p>
         </div>
       )}
 
@@ -773,7 +503,7 @@ const SchoolIdentity: React.FC = () => {
               value={identity.academic_year}
               onChange={(e) => setIdentity({ ...identity, academic_year: e.target.value })}
               className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-              placeholder="2024/2025"
+              placeholder="2027/2028"
             />
             <p className="text-xs text-slate-500 mt-1">
               Hanya untuk teks tampilan di homepage. Tahun ajaran pendaftaran aktif dikelola di{' '}
@@ -863,14 +593,14 @@ const SchoolIdentity: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">
-              Telepon
+              Nomor WhatsApp / Telepon
             </label>
             <input
               type="tel"
               value={identity.school_phone}
               onChange={(e) => setIdentity({ ...identity, school_phone: e.target.value })}
               className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-              placeholder="021-12345678"
+              placeholder="081234567890"
             />
           </div>
 
@@ -922,11 +652,11 @@ const SchoolIdentity: React.FC = () => {
                 Instagram
               </label>
               <input
-                type="url"
+                type="text"
                 value={identity.social_instagram}
                 onChange={(e) => setIdentity({ ...identity, social_instagram: e.target.value })}
                 className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                placeholder="https://instagram.com/..."
+                placeholder="@namasekolah atau https://instagram.com/..."
               />
             </div>
 
@@ -946,7 +676,10 @@ const SchoolIdentity: React.FC = () => {
         </div>
 
         <div className="pt-6 border-t border-slate-200">
-          <h4 className="text-md font-semibold text-slate-800 mb-4">Statistik (untuk Landing Page)</h4>
+          <h4 className="text-md font-semibold text-slate-800 mb-1">Statistik (untuk Landing Page)</h4>
+          <p className="text-xs text-slate-500 mb-4">
+            Bagian statistik ini tampil pada tema <strong>Classic Portal</strong> dan <strong>Academic Heritage</strong> (tidak ditampilkan pada tema <strong>Soft Minimalism</strong>).
+          </p>
           <div className="flex items-center gap-3 mb-4">
             <input
               type="checkbox"
@@ -1143,7 +876,9 @@ const SlideshowManager: React.FC = () => {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h3 className="text-lg font-semibold text-slate-800">Manajemen Slideshow</h3>
-          <p className="text-sm text-slate-600 mt-1">Kelola gambar slideshow untuk landing page</p>
+          <p className="text-sm text-slate-600 mt-1">
+            Kelola gambar slideshow untuk landing page (ditampilkan di tema <strong>Classic Portal</strong> dan <strong>Academic Heritage</strong>; tidak tampil di <strong>Soft Minimalism</strong>).
+          </p>
         </div>
         <button
           onClick={() => setShowAddModal(true)}

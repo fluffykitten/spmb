@@ -92,13 +92,13 @@ CREATE POLICY "student_applicant_images_delete" ON storage.objects
 
 -- Default active academic year
 INSERT INTO public.academic_years (name, code, start_date, end_date, is_active)
-VALUES ('2025/2026', '2526', '2025-07-01', '2026-06-30', TRUE)
+VALUES ('2027/2028', '2728', '2027-07-01', '2028-06-30', TRUE)
 ON CONFLICT (code) DO NOTHING;
 
 -- Default public app_config placeholders
 INSERT INTO public.app_config (key, value) VALUES
   ('school_name', '"Sekolah SPMB"'::jsonb),
-  ('academic_year', '"2025/2026"'::jsonb),
+  ('academic_year', '"2027/2028"'::jsonb),
   ('show_statistics', 'true'::jsonb),
   ('stat_students', '"500+"'::jsonb),
   ('stat_teachers', '"40+"'::jsonb),

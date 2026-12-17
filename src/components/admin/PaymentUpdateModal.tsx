@@ -3,6 +3,7 @@ import { X, DollarSign, Waves } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { PaymentHistoryTimeline } from './PaymentHistoryTimeline';
 import { sendWhatsAppNotification as sendWhatsAppNotificationHelper } from '../../lib/whatsappNotification';
+import { sendEmailNotification } from '../../lib/emailNotification';
 
 interface PaymentUpdateModalProps {
   applicantId: string;
@@ -45,6 +46,7 @@ export const PaymentUpdateModal: React.FC<PaymentUpdateModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [batchName, setBatchName] = useState<string | null>(null);
   const [phoneNumber, setPhoneNumber] = useState<string | null>(null);
+  const [studentEmail, setStudentEmail] = useState<string | null>(null);
   const [sendWhatsAppNotification, setSendWhatsAppNotification] = useState(defaultSendWhatsApp);
 
   const [formData, setFormData] = useState({
@@ -70,7 +72,7 @@ export const PaymentUpdateModal: React.FC<PaymentUpdateModalProps> = ({
 
       const { data: applicantData } = await supabase
         .from('applicants')
-        .select('registration_batch_id, registration_batches(name), dynamic_data')
+        .select('user_id, registration_batch_id, registration_batches(name), dynamic_data')
         .eq('id', applicantId)
         .maybeSingle();
 
@@ -78,12 +80,28 @@ export const PaymentUpdateModal: React.FC<PaymentUpdateModalProps> = ({
         setBatchName((applicantData.registration_batches as any).name);
       }
 
+      let resolvedEmail: string | null = null;
       if (applicantData?.dynamic_data) {
         const dynamicData = applicantData.dynamic_data as any;
         const phone = dynamicData.no_telepon || dynamicData.no_hp || dynamicData.telepon || dynamicData.phone_number || dynamicData.phone || null;
         setPhoneNumber(phone);
+        if (typeof dynamicData.email === 'string' && dynamicData.email.includes('@')) {
+          resolvedEmail = dynamicData.email.trim();
+        }
         console.log('[PaymentUpdateModal] Student phone number:', phone);
       }
+
+      if (applicantData?.user_id) {
+        const { data: profileData } = await supabase
+          .from('profiles')
+          .select('email')
+          .eq('user_id', applicantData.user_id)
+          .maybeSingle();
+        if (profileData?.email) {
+          resolvedEmail = profileData.email.trim();
+        }
+      }
+      setStudentEmail(resolvedEmail);
 
       const { data, error } = await supabase
         .from('payment_records')
@@ -244,6 +262,21 @@ export const PaymentUpdateModal: React.FC<PaymentUpdateModalProps> = ({
           } else {
             console.error('[PaymentUpdateModal] WhatsApp notification failed:', result.error);
             alert(`Gagal mengirim WhatsApp: ${result.error}`);
+          }
+
+          if (studentEmail) {
+            sendEmailNotification({
+              to: studentEmail,
+              templateKey: 'payment_update',
+              variables: {
+                nama_lengkap: applicantName,
+                amount: `Rp ${formatAmountOnly(formData.amountPaid)}`,
+                status: statusLabel,
+              },
+              recipientType: 'student',
+            }).catch((emailErr) => {
+              console.error('[PaymentUpdateModal] Failed to send payment email:', emailErr);
+            });
           }
         } catch (notifError) {
           console.error('[PaymentUpdateModal] Failed to send WhatsApp notification:', notifError);

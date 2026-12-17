@@ -8,6 +8,10 @@ import {
   School,
   LogIn,
   UserPlus,
+  FileEdit,
+  Calendar,
+  CheckCircle,
+  ArrowRight,
   MapPin,
   Phone,
   Mail,
@@ -57,7 +61,7 @@ export const Landing: React.FC = () => {
   const [slides, setSlides] = useState<Slide[]>([]);
   const [config, setConfig] = useState<SchoolConfig>({
     school_name: 'SMA Negeri 1 Jakarta',
-    academic_year: '2024/2025',
+    academic_year: '2027/2028',
     school_logo: '',
     school_motto: '',
     school_description: '',
@@ -412,175 +416,309 @@ export const Landing: React.FC = () => {
   }
 
   if (isMinimalist) {
-    const isRegOpen = config.registration_open !== false && config.registration_open !== 'false';
+    const waDigits = config.school_phone.replace(/\D/g, '');
+    const waHref = waDigits
+      ? `https://wa.me/${waDigits.startsWith('0') ? `62${waDigits.slice(1)}` : waDigits}`
+      : null;
+    const rawIg = config.social_instagram.trim();
+    const igHref = rawIg
+      ? rawIg.startsWith('http://') || rawIg.startsWith('https://')
+        ? rawIg
+        : `https://instagram.com/${rawIg.replace(/^@/, '')}`
+      : null;
+    const igLabel = rawIg
+      ? rawIg.startsWith('http')
+        ? rawIg.replace(/^https?:\/\/(www\.)?instagram\.com\//i, '@').replace(/\/$/, '')
+        : rawIg.startsWith('@')
+          ? rawIg
+          : `@${rawIg}`
+      : '-';
     const steps = [
       {
         num: '01',
         title: 'Buat Akun',
         desc: 'Daftarkan email aktif dan nomor WhatsApp orang tua/siswa untuk menerima pembaruan status.',
+        icon: UserPlus,
       },
       {
         num: '02',
         title: 'Isi Formulir & Unggah Dokumen',
         desc: 'Lengkapi data calon siswa secara bertahap dengan penyimpanan draft otomatis.',
+        icon: FileEdit,
       },
       {
         num: '03',
         title: 'Verifikasi & Interview',
         desc: 'Panitia memverifikasi berkas dan Anda dapat memilih jadwal wawancara atau ujian masuk.',
+        icon: Calendar,
       },
       {
         num: '04',
         title: 'Pengumuman Hasil',
         desc: 'Pantau status kelulusan dan unduh surat resmi langsung dari portal siswa.',
+        icon: CheckCircle,
       },
     ];
 
     return (
-      <div className="min-h-screen bg-white text-[#111111] flex flex-col">
-        <header className="border-b border-[#E5E5E5] bg-white">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-            <Link to="/" className="flex items-center gap-2.5 min-w-0">
+      <div className="min-h-screen bg-[#F7F8FA] text-slate-900 flex flex-col">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            <Link to="/" className="flex items-center gap-3 min-w-0">
               {config.school_logo ? (
                 <img
                   src={config.school_logo}
                   alt={config.school_name}
-                  className="h-7 w-7 object-contain flex-shrink-0"
+                  className="h-8 w-8 object-contain flex-shrink-0"
                 />
               ) : (
-                <span
-                  className="h-2.5 w-2.5 rounded-full flex-shrink-0"
-                  style={{ backgroundColor: 'var(--theme-accent)' }}
-                />
+                <div
+                  className="h-8 w-8 rounded-lg flex items-center justify-center flex-shrink-0"
+                  style={{
+                    backgroundColor: 'var(--theme-accent-soft)',
+                    color: 'var(--theme-accent)',
+                  }}
+                >
+                  <School className="h-4 w-4" />
+                </div>
               )}
-              <span className="font-semibold text-sm sm:text-base tracking-tight truncate">
-                {config.school_name}
-              </span>
+              <div className="min-w-0">
+                <span className="block font-bold text-sm sm:text-base tracking-tight text-slate-900 truncate">
+                  {config.school_name}
+                </span>
+                <span className="hidden sm:block text-[11px] text-slate-500 tabular-nums">
+                  SPMB Online · {config.academic_year}
+                </span>
+              </div>
             </Link>
 
             <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
               <Link
                 to="/login"
-                className="px-3.5 py-2 text-sm font-medium text-[#111111] border border-[#E5E5E5] rounded-lg hover:bg-[#FAFAFA] transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 hover:text-slate-900 transition-colors"
               >
+                <LogIn className="h-4 w-4" />
                 Masuk
               </Link>
               <Link
                 to="/register"
-                className="px-3.5 py-2 text-sm font-medium rounded-lg transition-opacity hover:opacity-90"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl shadow-sm transition-opacity hover:opacity-90"
                 style={{
                   backgroundColor: 'var(--theme-accent)',
                   color: 'var(--theme-accent-fg)',
                 }}
               >
+                <UserPlus className="h-4 w-4" />
                 Daftar
               </Link>
             </div>
           </div>
         </header>
 
-        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-14">
-          <section className="space-y-6 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[#E5E5E5] bg-[#FAFAFA] text-xs font-medium text-[#111111]">
-              <span
-                className={`h-2 w-2 rounded-full ${isRegOpen ? 'bg-emerald-600' : 'bg-amber-500'}`}
-              />
-              <span className="tabular-nums">
-                {isRegOpen ? 'Pendaftaran Dibuka' : 'Pendaftaran Ditutup'} · Tahun Pelajaran{' '}
-                {config.academic_year}
-              </span>
-            </div>
-
-            <div className="space-y-3">
-              <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#111111]">
-                Portal Pendaftaran Murid Baru
-              </h1>
-              <p className="text-base sm:text-lg text-[#666666] leading-relaxed">
-                {config.school_description ||
-                  config.school_motto ||
-                  `Portal resmi pendaftaran calon peserta didik baru ${config.school_name}.`}
-              </p>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-3 pt-2">
-              <Link
-                to="/register"
-                className="inline-flex items-center justify-center px-6 py-3 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90"
-                style={{
-                  backgroundColor: 'var(--theme-accent)',
-                  color: 'var(--theme-accent-fg)',
-                }}
-              >
-                Daftar Calon Siswa Baru
-              </Link>
-              <Link
-                to="/login"
-                className="inline-flex items-center justify-center px-6 py-3 rounded-lg text-sm font-medium border border-[#E5E5E5] bg-white text-[#111111] hover:bg-[#FAFAFA] transition-colors"
-              >
-                Sudah Punya Akun · Masuk
-              </Link>
-            </div>
-          </section>
-
-          <section className="pt-8 border-t border-[#E5E5E5] space-y-5">
-            <div className="flex items-baseline justify-between">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-[#666666]">
-                Alur Pendaftaran
-              </h2>
-              <span className="text-xs text-[#666666] tabular-nums">04 Tahap</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {steps.map((step) => (
-                <div
-                  key={step.num}
-                  className="p-5 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] space-y-2"
-                >
-                  <span
-                    className="text-xs font-semibold tabular-nums"
-                    style={{ color: 'var(--theme-accent)' }}
-                  >
-                    {step.num}
-                  </span>
-                  <h3 className="text-base font-semibold text-[#111111]">{step.title}</h3>
-                  <p className="text-sm text-[#666666] leading-relaxed">{step.desc}</p>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {(config.school_address || config.school_phone || config.school_email) && (
-            <section className="pt-8 border-t border-[#E5E5E5]">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-[#666666] mb-4">
-                Informasi Sekretariat
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-                {config.school_address && (
-                  <div>
-                    <p className="text-xs text-[#666666] mb-1">Alamat</p>
-                    <p className="text-[#111111]">{config.school_address}</p>
-                  </div>
-                )}
-                {config.school_phone && (
-                  <div>
-                    <p className="text-xs text-[#666666] mb-1">Telepon / WhatsApp</p>
-                    <p className="text-[#111111] tabular-nums">{config.school_phone}</p>
-                  </div>
-                )}
-                {config.school_email && (
-                  <div>
-                    <p className="text-xs text-[#666666] mb-1">Email</p>
-                    <p className="text-[#111111]">{config.school_email}</p>
-                  </div>
-                )}
+        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-10 sm:py-16 space-y-16">
+          {/* Modern Clean 2-Column Hero */}
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            <div className="lg:col-span-7 space-y-6">
+              <div className="space-y-4">
+                <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-slate-900 leading-[1.15]">
+                  Portal Pendaftaran
+                  <br />
+                  Murid Baru
+                </h1>
+                <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
+                  {config.school_description ||
+                    config.school_motto ||
+                    `Portal resmi pendaftaran calon peserta didik baru ${config.school_name}.`}
+                </p>
               </div>
-            </section>
-          )}
+
+              <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                <Link
+                  to="/register"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-sm font-semibold shadow-sm transition-opacity hover:opacity-90"
+                  style={{
+                    backgroundColor: 'var(--theme-accent)',
+                    color: 'var(--theme-accent-fg)',
+                  }}
+                >
+                  Daftar Calon Siswa Baru
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+                <Link
+                  to="/login"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-sm font-semibold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 shadow-sm transition-colors"
+                >
+                  Sudah Punya Akun? Masuk
+                </Link>
+              </div>
+            </div>
+
+            {/* Kontak & Informasi Card */}
+            <div className="lg:col-span-5">
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Kontak & Informasi
+                  </p>
+                  <h2 className="text-lg font-bold text-slate-900 mt-1">{config.school_name}</h2>
+                </div>
+
+                <div className="space-y-3 pt-1 border-t border-slate-200/80">
+                  <div className="flex items-start gap-3 pt-2">
+                    <div
+                      className="h-9 w-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                      style={{
+                        backgroundColor: 'var(--theme-accent-soft)',
+                        color: 'var(--theme-accent)',
+                      }}
+                    >
+                      <Phone className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-500">WhatsApp</p>
+                      {waHref ? (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-sm font-semibold text-slate-900 hover:underline tabular-nums break-words"
+                        >
+                          {config.school_phone}
+                        </a>
+                      ) : (
+                        <p className="text-sm font-medium text-slate-400">-</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <div
+                      className="h-9 w-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                      style={{
+                        backgroundColor: 'var(--theme-accent-soft)',
+                        color: 'var(--theme-accent)',
+                      }}
+                    >
+                      <Mail className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-500">Email</p>
+                      {config.school_email ? (
+                        <a
+                          href={`mailto:${config.school_email}`}
+                          className="text-sm font-semibold text-slate-900 hover:underline break-all"
+                        >
+                          {config.school_email}
+                        </a>
+                      ) : (
+                        <p className="text-sm font-medium text-slate-400">-</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <div
+                      className="h-9 w-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                      style={{
+                        backgroundColor: 'var(--theme-accent-soft)',
+                        color: 'var(--theme-accent)',
+                      }}
+                    >
+                      <Instagram className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-500">Instagram</p>
+                      {igHref ? (
+                        <a
+                          href={igHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-sm font-semibold text-slate-900 hover:underline break-words"
+                        >
+                          {igLabel}
+                        </a>
+                      ) : (
+                        <p className="text-sm font-medium text-slate-400">-</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {config.school_address && (
+                    <div className="flex items-start gap-3">
+                      <div
+                        className="h-9 w-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                        style={{
+                          backgroundColor: 'var(--theme-accent-soft)',
+                          color: 'var(--theme-accent)',
+                        }}
+                      >
+                        <MapPin className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-slate-500">Alamat Sekretariat</p>
+                        <p className="text-sm font-medium text-slate-900 leading-relaxed">
+                          {config.school_address}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 4-Step Flow */}
+          <section className="space-y-6">
+            <div>
+              <p
+                className="text-xs font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--theme-accent)' }}
+              >
+                Panduan Singkat
+              </p>
+              <h2 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
+                Alur Pendaftaran Online
+              </h2>
+            </div>
+
+            <div className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div
+                aria-hidden="true"
+                className="hidden lg:block absolute top-11 left-12 right-12 h-[2px] bg-slate-200 z-0"
+              />
+              {steps.map((step) => {
+                const StepIcon = step.icon;
+                return (
+                  <div
+                    key={step.num}
+                    className="relative z-10 p-5 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-3 hover:border-slate-300 transition-colors"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div
+                        className="h-10 w-10 rounded-xl flex items-center justify-center"
+                        style={{
+                          backgroundColor: 'var(--theme-accent-soft)',
+                          color: 'var(--theme-accent)',
+                        }}
+                      >
+                        <StepIcon className="h-5 w-5" />
+                      </div>
+                      <span className="text-xs font-bold text-slate-400 tabular-nums">
+                        Tahap {step.num}
+                      </span>
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900">{step.title}</h3>
+                    <p className="text-sm text-slate-600 leading-relaxed">{step.desc}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         </main>
 
-        <footer className="border-t border-[#E5E5E5] py-6">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#666666]">
-            <span>{config.school_name}</span>
+        <footer className="border-t border-slate-200 bg-white py-6">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <span className="font-medium text-slate-700">{config.school_name}</span>
             <span className="tabular-nums">SPMB · {config.academic_year}</span>
           </div>
         </footer>

@@ -9,25 +9,28 @@ interface StatusBadgeProps {
 
 const statusConfig: Record<
   string,
-  { color: string; bgColor: string; dotColor: string; icon: React.ReactNode; label: string }
+  { color: string; bgColor: string; softClasses: string; dotColor: string; icon: React.ReactNode; label: string }
 > = {
   draft: {
     color: 'text-slate-700',
     bgColor: 'bg-slate-100',
-    dotColor: 'bg-neutral-400',
+    softClasses: 'bg-slate-100 text-slate-700 border-slate-200',
+    dotColor: 'bg-slate-400',
     icon: <FileText className="h-4 w-4" />,
     label: 'Draft',
   },
   submitted: {
     color: 'text-blue-700',
     bgColor: 'bg-blue-100',
-    dotColor: 'bg-amber-500',
+    softClasses: 'bg-blue-50 text-blue-700 border-blue-200',
+    dotColor: 'bg-blue-500',
     icon: <Clock className="h-4 w-4" />,
     label: 'Menunggu Verifikasi',
   },
   approved: {
     color: 'text-emerald-700',
     bgColor: 'bg-emerald-100',
+    softClasses: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     dotColor: 'bg-emerald-600',
     icon: <CheckCircle className="h-4 w-4" />,
     label: 'Diterima',
@@ -35,6 +38,7 @@ const statusConfig: Record<
   rejected: {
     color: 'text-red-700',
     bgColor: 'bg-red-100',
+    softClasses: 'bg-red-50 text-red-700 border-red-200',
     dotColor: 'bg-red-600',
     icon: <XCircle className="h-4 w-4" />,
     label: 'Ditolak',
@@ -42,6 +46,7 @@ const statusConfig: Record<
   review: {
     color: 'text-amber-700',
     bgColor: 'bg-amber-100',
+    softClasses: 'bg-amber-50 text-amber-800 border-amber-200',
     dotColor: 'bg-amber-500',
     icon: <AlertCircle className="h-4 w-4" />,
     label: 'Dalam Review',
@@ -62,7 +67,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'md' })
 
     return (
       <span
-        className={`inline-flex items-center gap-2 rounded-full border border-[#E5E5E5] bg-white font-medium text-[#111111] ${minSizeClasses[size]}`}
+        className={`inline-flex items-center gap-2 rounded-full border font-semibold ${config.softClasses} ${minSizeClasses[size]}`}
       >
         <span className={`${dotSize} rounded-full flex-shrink-0 ${config.dotColor}`} />
         {config.label}

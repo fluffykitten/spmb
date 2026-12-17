@@ -7,12 +7,57 @@ import { supabase } from '../../lib/supabase';
 import { resolveActiveRegistrationBatch } from '../../lib/batchHelpers';
 import { DynamicFormRenderer } from '../../components/DynamicFormRenderer';
 import { FormField, defaultFormSchema } from '../../lib/defaultFormSchema';
-import { Save, Send, AlertCircle, CheckCircle } from 'lucide-react';
+import { Save, Send, AlertCircle, CheckCircle, ArrowRight, ArrowLeft, Check } from 'lucide-react';
 import { sendWhatsAppNotification, sendWhatsAppGroupNotification } from '../../lib/whatsappNotification';
 import { FIELD_NAMES, getFieldValue } from '../../lib/fieldConstants';
 
+interface LocalDraftPayload {
+  data: Record<string, any>;
+  step: number;
+  updatedAt: string;
+}
+
+const getLocalDraftKey = (userId: string) => `spmb_application_draft_${userId}`;
+
+const readLocalDraft = (userId: string): LocalDraftPayload | null => {
+  try {
+    const raw = localStorage.getItem(getLocalDraftKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LocalDraftPayload>;
+    if (!parsed || typeof parsed.data !== 'object' || parsed.data === null) return null;
+    return {
+      data: parsed.data,
+      step: typeof parsed.step === 'number' && parsed.step >= 0 ? parsed.step : 0,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+    };
+  } catch {
+    return null;
+  }
+};
+
+const writeLocalDraft = (userId: string, data: Record<string, any>, step: number) => {
+  try {
+    const payload: LocalDraftPayload = {
+      data,
+      step,
+      updatedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(getLocalDraftKey(userId), JSON.stringify(payload));
+  } catch {
+    // Ignore quota or storage restrictions
+  }
+};
+
+const clearLocalDraft = (userId: string) => {
+  try {
+    localStorage.removeItem(getLocalDraftKey(userId));
+  } catch {
+    // Ignore storage errors
+  }
+};
+
 export const ApplicationForm: React.FC = () => {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const { activeYear } = useAcademicYear();
   const { isEditorial, isHeritage } = useTheme();
   const navigate = useNavigate();
@@ -21,7 +66,7 @@ export const ApplicationForm: React.FC = () => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState<'draft' | 'submitted'>('draft');
+  const [status, setStatus] = useState<string>('draft');
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [currentStep, setCurrentStep] = useState(0);
   const [draftSaveState, setDraftSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -29,27 +74,78 @@ export const ApplicationForm: React.FC = () => {
 
   useEffect(() => {
     const fetchData = async () => {
+      if (!user) return;
       try {
-        const { data: configData } = await supabase
-          .from('form_schemas')
-          .select('*')
-          .eq('name', 'application_form')
-          .eq('is_active', true)
-          .maybeSingle();
+        const [{ data: configData }, { data: applicantData }] = await Promise.all([
+          supabase
+            .from('form_schemas')
+            .select('*')
+            .eq('name', 'application_form')
+            .eq('is_active', true)
+            .maybeSingle(),
+          supabase
+            .from('applicants')
+            .select('*')
+            .eq('user_id', user.id)
+            .maybeSingle(),
+        ]);
 
+        const loadedSchema = (configData?.fields as FormField[] | undefined) || defaultFormSchema;
         if (configData?.fields) {
-          setSchema(configData.fields as FormField[]);
+          setSchema(loadedSchema);
         }
 
-        const { data: applicantData } = await supabase
-          .from('applicants')
-          .select('*')
-          .eq('user_id', user?.id)
-          .maybeSingle();
+        const currentStatus = applicantData?.status || 'draft';
+        setStatus(currentStatus);
 
-        if (applicantData) {
+        if (applicantData && currentStatus !== 'draft') {
+          clearLocalDraft(user.id);
           setFormData(applicantData.dynamic_data || {});
-          setStatus(applicantData.status);
+          return;
+        }
+
+        const dbData = (applicantData?.dynamic_data || {}) as Record<string, any>;
+        const localDraft = readLocalDraft(user.id);
+        let mergedData: Record<string, any> = { ...dbData };
+        let restoredFromLocal = false;
+
+        if (localDraft && Object.keys(localDraft.data).length > 0) {
+          const dbTime = applicantData?.updated_at ? Date.parse(applicantData.updated_at) : 0;
+          const localTime = localDraft.updatedAt ? Date.parse(localDraft.updatedAt) : 0;
+          if (!applicantData || (Number.isFinite(localTime) && localTime > dbTime)) {
+            mergedData = { ...dbData, ...localDraft.data };
+            restoredFromLocal = true;
+            dirtyRef.current = true;
+          }
+          setCurrentStep(localDraft.step);
+        }
+
+        // Pre-fill empty core fields from user account profile
+        const schemaNames = new Set(loadedSchema.map((f) => f.name));
+        const profileName = profile?.full_name?.trim();
+        const profileEmail = (profile?.email || user.email)?.trim();
+        const profilePhone = (profile?.phone_number || profile?.phone)?.trim();
+
+        if (profileName && schemaNames.has(FIELD_NAMES.NAMA_LENGKAP) && !mergedData[FIELD_NAMES.NAMA_LENGKAP]) {
+          mergedData[FIELD_NAMES.NAMA_LENGKAP] = profileName;
+        }
+        if (profileEmail && schemaNames.has('email') && !mergedData.email) {
+          mergedData.email = profileEmail;
+        }
+        if (profilePhone) {
+          const phoneKey = [FIELD_NAMES.NO_TELEPON, 'phone_number', 'telepon'].find((k) => schemaNames.has(k));
+          if (phoneKey && !mergedData[phoneKey]) {
+            mergedData[phoneKey] = profilePhone;
+          }
+        }
+
+        setFormData(mergedData);
+        if (restoredFromLocal) {
+          setDraftSaveState('saved');
+          setMessage({
+            type: 'success',
+            text: 'Draft pengisian sebelumnya berhasil dipulihkan dari penyimpanan browser.',
+          });
         }
       } catch (error) {
         console.error('Error fetching data:', error);
@@ -61,45 +157,51 @@ export const ApplicationForm: React.FC = () => {
     if (user) {
       fetchData();
     }
-  }, [user]);
+  }, [user, profile]);
 
   const validateField = (field: FormField, value: any): string | null => {
-    if (field.required && (!value || value === '')) {
+    const strValue = value === null || value === undefined ? '' : String(value);
+
+    if (field.required && strValue.trim() === '') {
       return `${field.label} wajib diisi`;
     }
 
-    if (!value) return null;
+    if (strValue === '') return null;
 
     if (field.validation) {
       const val = field.validation;
 
-      if (val.minLength && value.length < val.minLength) {
+      if (val.minLength !== undefined && strValue.length < val.minLength) {
         return `${field.label} minimal ${val.minLength} karakter`;
       }
 
-      if (val.maxLength && value.length > val.maxLength) {
+      if (val.maxLength !== undefined && strValue.length > val.maxLength) {
         return `${field.label} maksimal ${val.maxLength} karakter`;
       }
 
-      if (val.min && Number(value) < val.min) {
+      if (val.min !== undefined && Number(strValue) < val.min) {
         return `${field.label} minimal ${val.min}`;
       }
 
-      if (val.max && Number(value) > val.max) {
+      if (val.max !== undefined && Number(strValue) > val.max) {
         return `${field.label} maksimal ${val.max}`;
       }
 
       if (val.pattern) {
-        const regex = new RegExp(val.pattern);
-        if (!regex.test(value)) {
-          return `Format ${field.label} tidak valid`;
+        try {
+          const regex = new RegExp(val.pattern);
+          if (!regex.test(strValue)) {
+            return `Format ${field.label} tidak valid`;
+          }
+        } catch {
+          // Ignore malformed regex configured in admin form builder
         }
       }
     }
 
     if (field.type === 'email') {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(value)) {
+      if (!emailRegex.test(strValue)) {
         return 'Format email tidak valid';
       }
     }
@@ -107,10 +209,11 @@ export const ApplicationForm: React.FC = () => {
     return null;
   };
 
-  const validateForm = (): boolean => {
+  const validateForm = (): Record<string, string> => {
     const newErrors: Record<string, string> = {};
 
     schema.forEach((field) => {
+      if (field.type === 'separator') return;
       const error = validateField(field, formData[field.name]);
       if (error) {
         newErrors[field.name] = error;
@@ -118,12 +221,18 @@ export const ApplicationForm: React.FC = () => {
     });
 
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return newErrors;
   };
 
   const handleChange = (name: string, value: any) => {
     dirtyRef.current = true;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => {
+      const next = { ...prev, [name]: value };
+      if (user?.id && status === 'draft') {
+        writeLocalDraft(user.id, next, currentStep);
+      }
+      return next;
+    });
 
     const field = schema.find((f) => f.name === name);
     if (field) {
@@ -220,7 +329,14 @@ export const ApplicationForm: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!isEditorial || loading || status === 'submitted' || !user || !dirtyRef.current) {
+    if (loading || status !== 'draft' || !user?.id) return;
+    if (Object.keys(formData).length > 0) {
+      writeLocalDraft(user.id, formData, currentStep);
+    }
+  }, [currentStep, loading, status, user?.id]);
+
+  useEffect(() => {
+    if (loading || status !== 'draft' || !user || !dirtyRef.current) {
       return;
     }
 
@@ -236,7 +352,19 @@ export const ApplicationForm: React.FC = () => {
     }, 1500);
 
     return () => clearTimeout(timer);
-  }, [formData, isEditorial, loading, status, user]);
+  }, [formData, loading, status, user]);
+
+  useEffect(() => {
+    if (status !== 'draft') return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (dirtyRef.current) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [status]);
 
   const validateChapter = (fields: FormField[]): boolean => {
     const chapterErrors: Record<string, string> = {};
@@ -288,7 +416,17 @@ export const ApplicationForm: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!validateForm()) {
+    const formErrors = validateForm();
+    if (Object.keys(formErrors).length > 0) {
+      if (isEditorial) {
+        const firstInvalidIdx = chapters.findIndex(
+          (ch) => !ch.isReview && ch.fields.some((f) => Boolean(formErrors[f.name])),
+        );
+        if (firstInvalidIdx >= 0) {
+          setCurrentStep(firstInvalidIdx);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }
       setMessage({ type: 'error', text: 'Mohon lengkapi semua field yang wajib diisi dengan benar.' });
       return;
     }
@@ -309,26 +447,7 @@ export const ApplicationForm: React.FC = () => {
       const batchId = existing?.registration_batch_id || activeBatch?.id || null;
 
       let applicantId: string | undefined;
-      let registrationNumber = existing?.registration_number;
-
-      if (!registrationNumber) {
-        // Generate registration number atomically via Supabase RPC
-        try {
-          const { data: regNum, error: regError } = await supabase.rpc('generate_registration_number');
-          if (!regError && regNum) {
-            registrationNumber = regNum;
-          }
-        } catch (err) {
-          console.error('Failed to generate registration number via RPC:', err);
-        }
-
-        // Fallback format if RPC fails for some reason
-        if (!registrationNumber) {
-          const dateStr = new Date().toISOString().slice(2, 10).replace(/-/g, '');
-          const randomStr = Math.floor(1000 + Math.random() * 9000).toString();
-          registrationNumber = `REG-${dateStr}-${randomStr}`;
-        }
-      }
+      let registrationNumber = existing?.registration_number || null;
 
       if (existing) {
         const { error, data } = await supabase
@@ -336,7 +455,6 @@ export const ApplicationForm: React.FC = () => {
           .update({
             dynamic_data: formData,
             status: 'submitted',
-            registration_number: registrationNumber,
             registration_batch_id: batchId,
             updated_at: new Date().toISOString(),
           })
@@ -353,7 +471,6 @@ export const ApplicationForm: React.FC = () => {
           .insert({
             user_id: user.id,
             dynamic_data: formData,
-            registration_number: registrationNumber,
             registration_batch_id: batchId,
             status: 'submitted',
             academic_year_id: activeYear?.id || null,
@@ -454,6 +571,10 @@ export const ApplicationForm: React.FC = () => {
         console.error('Error sending group notification:', err);
       });
 
+      if (user?.id) {
+        clearLocalDraft(user.id);
+      }
+      dirtyRef.current = false;
       setStatus('submitted');
       setMessage({ type: 'success', text: 'Formulir berhasil disubmit! Notifikasi WhatsApp akan dikirim. Anda akan diarahkan ke halaman dokumen...' });
       setTimeout(() => navigate('/student/generate'), 2000);
@@ -476,7 +597,7 @@ export const ApplicationForm: React.FC = () => {
     );
   }
 
-  if (status === 'submitted') {
+  if (status !== 'draft') {
     if (isEditorial) {
       return (
         <div className="max-w-[640px] mx-auto py-8">
@@ -537,59 +658,111 @@ export const ApplicationForm: React.FC = () => {
     const progressPct = totalSteps > 0 ? Math.round(((safeStepIndex + 1) / totalSteps) * 100) : 100;
     const stepCode = String(safeStepIndex + 1).padStart(2, '0');
     const totalCode = String(totalSteps).padStart(2, '0');
+    const cardClass = isHeritage
+      ? 'bg-white border border-[#E7E2D8] rounded-2xl shadow-sm'
+      : 'bg-white border border-slate-200 rounded-2xl shadow-sm';
 
     return (
-      <div className="max-w-[640px] mx-auto space-y-6">
-        {/* Minimal sticky step header & 2px linear progress bar */}
-        <div className="bg-white border border-[#E5E5E5] rounded-lg overflow-hidden">
-          <div className="px-5 py-4 flex items-center justify-between gap-4">
+      <div className="max-w-2xl mx-auto space-y-6">
+        {/* Elevated step header, clickable step pills & progress bar */}
+        <div className={`overflow-hidden ${cardClass}`}>
+          <div className="px-5 sm:px-6 pt-5 pb-4 flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p
-                className="text-xs font-medium tabular-nums"
-                style={{ color: isHeritage ? '#B08D57' : '#666666' }}
+              <span
+                className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums"
+                style={{
+                  backgroundColor: isHeritage ? 'rgba(176, 141, 87, 0.14)' : 'var(--theme-accent-soft)',
+                  color: isHeritage ? '#92703E' : 'var(--theme-accent)',
+                }}
               >
                 Langkah {stepCode} / {totalCode}
-              </p>
-              <h1 className="text-lg font-bold tracking-tight text-[#111111] truncate mt-0.5">
+              </span>
+              <h1 className="text-xl font-bold tracking-tight text-slate-900 truncate mt-1.5">
                 {activeChapter?.title}
               </h1>
             </div>
             <div className="text-right flex-shrink-0">
               {draftSaveState === 'saving' && (
-                <span className="inline-flex items-center gap-1.5 text-xs text-[#666666]">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800">
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
-                  Menyimpan draft...
+                  Menyimpan...
                 </span>
               )}
               {draftSaveState === 'saved' && (
-                <span className="inline-flex items-center gap-1.5 text-xs text-[#666666]">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-700">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
                   Draft tersimpan
                 </span>
               )}
               {draftSaveState === 'error' && (
-                <span className="inline-flex items-center gap-1.5 text-xs text-red-600">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-xs font-medium text-red-700">
                   <span className="h-1.5 w-1.5 rounded-full bg-red-600" />
-                  Gagal menyimpan otomatis
+                  Gagal simpan
                 </span>
               )}
             </div>
           </div>
-          <div className="h-[2px] w-full bg-[#E5E5E5]">
+
+          {/* Clickable horizontal step pills */}
+          <div className={`px-5 sm:px-6 pb-4 flex items-center gap-2 overflow-x-auto border-t pt-3 ${isHeritage ? 'border-[#E7E2D8]' : 'border-slate-100'}`}>
+            {chapters.map((ch, idx) => {
+              const isActive = idx === safeStepIndex;
+              const isPast = idx < safeStepIndex;
+              return (
+                <button
+                  key={ch.title}
+                  type="button"
+                  onClick={() => {
+                    setMessage(null);
+                    setCurrentStep(idx);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs whitespace-nowrap transition-colors border ${
+                    isActive
+                      ? 'font-semibold border-transparent'
+                      : isPast
+                        ? 'font-medium bg-emerald-50/70 border-emerald-200 text-emerald-800 hover:bg-emerald-100/70'
+                        : 'font-medium bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                  style={
+                    isActive
+                      ? {
+                          backgroundColor: 'var(--theme-accent-soft)',
+                          color: 'var(--theme-accent)',
+                        }
+                      : undefined
+                  }
+                >
+                  <span className="tabular-nums">
+                    {isPast ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <span>{ch.title}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="h-1.5 w-full bg-slate-100">
             <div
-              className="h-full transition-all duration-300"
+              className="h-full rounded-r-full transition-all duration-300"
               style={{ width: `${progressPct}%`, backgroundColor: 'var(--theme-accent)' }}
             />
           </div>
         </div>
 
         {message && (
-          <div className="p-3.5 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] flex items-start gap-2.5 text-sm text-[#111111]">
-            <span
-              className={`h-2 w-2 rounded-full mt-1.5 flex-shrink-0 ${
-                message.type === 'success' ? 'bg-emerald-600' : 'bg-red-600'
-              }`}
-            />
+          <div
+            className={`p-4 rounded-xl border flex items-start gap-2.5 text-sm ${
+              message.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-800'
+            }`}
+          >
+            {message.type === 'success' ? (
+              <CheckCircle className="h-4 w-4 text-emerald-600 mt-0.5 flex-shrink-0" />
+            ) : (
+              <AlertCircle className="h-4 w-4 text-red-600 mt-0.5 flex-shrink-0" />
+            )}
             <span>{message.text}</span>
           </div>
         )}
@@ -597,9 +770,9 @@ export const ApplicationForm: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-6">
           {activeChapter?.isReview ? (
             <div className="space-y-4">
-              <div className="p-5 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] space-y-1">
-                <h2 className="text-base font-semibold text-[#111111]">Tinjau Sebelum Mengirim</h2>
-                <p className="text-xs text-[#666666]">
+              <div className="p-5 rounded-2xl border border-blue-200 bg-blue-50/70 space-y-1">
+                <h2 className="text-base font-bold text-slate-900">Tinjau Sebelum Mengirim</h2>
+                <p className="text-xs text-slate-600">
                   Periksa kembali seluruh data Anda. Setelah dikirim, formulir akan dikunci untuk
                   proses verifikasi panitia.
                 </p>
@@ -610,14 +783,20 @@ export const ApplicationForm: React.FC = () => {
                 .map((ch, idx) => (
                   <div
                     key={ch.title}
-                    className="bg-white border border-[#E5E5E5] rounded-lg p-5 space-y-3"
+                    className={`p-5 sm:p-6 space-y-3 ${cardClass}`}
                   >
-                    <div className="flex items-center justify-between pb-2.5 border-b border-[#E5E5E5]">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-[#666666] tabular-nums">
+                    <div className={`flex items-center justify-between pb-3 border-b ${isHeritage ? 'border-[#E7E2D8]' : 'border-slate-200'}`}>
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="h-6 w-6 rounded-lg flex items-center justify-center text-xs font-bold tabular-nums"
+                          style={{
+                            backgroundColor: 'var(--theme-accent-soft)',
+                            color: 'var(--theme-accent)',
+                          }}
+                        >
                           {String(idx + 1).padStart(2, '0')}
                         </span>
-                        <h3 className="text-sm font-semibold text-[#111111]">{ch.title}</h3>
+                        <h3 className="text-sm font-bold text-slate-900">{ch.title}</h3>
                       </div>
                       <button
                         type="button"
@@ -646,12 +825,12 @@ export const ApplicationForm: React.FC = () => {
                         return (
                           <div
                             key={f.name}
-                            className="flex flex-col sm:flex-row sm:justify-between gap-1 py-1 border-b border-[#F2F2F2] last:border-none"
+                            className="flex flex-col sm:flex-row sm:justify-between gap-1 py-1.5 border-b border-slate-100 last:border-none"
                           >
-                            <dt className="text-xs text-[#666666]">{f.label}</dt>
+                            <dt className="text-xs text-slate-500">{f.label}</dt>
                             <dd
-                              className={`text-xs font-medium ${
-                                hasErr ? 'text-red-600' : 'text-[#111111]'
+                              className={`text-xs font-semibold ${
+                                hasErr ? 'text-red-600' : 'text-slate-900'
                               }`}
                             >
                               {hasErr && !rawVal ? 'Belum diisi (Wajib)' : String(displayVal)}
@@ -664,7 +843,7 @@ export const ApplicationForm: React.FC = () => {
                 ))}
             </div>
           ) : (
-            <div className="bg-white border border-[#E5E5E5] rounded-lg p-5 sm:p-6">
+            <div className={`p-6 sm:p-7 ${cardClass}`}>
               <DynamicFormRenderer
                 schema={activeChapter?.fields || []}
                 formData={formData}
@@ -676,7 +855,7 @@ export const ApplicationForm: React.FC = () => {
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex items-center gap-2">
               {safeStepIndex > 0 && (
                 <button
@@ -687,8 +866,9 @@ export const ApplicationForm: React.FC = () => {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   disabled={saving}
-                  className="px-4 py-2.5 rounded-lg border border-[#E5E5E5] bg-white text-sm font-medium text-[#111111] hover:bg-[#FAFAFA] transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
                 >
+                  <ArrowLeft className="h-4 w-4" />
                   Sebelumnya
                 </button>
               )}
@@ -696,8 +876,9 @@ export const ApplicationForm: React.FC = () => {
                 type="button"
                 onClick={handleSaveDraft}
                 disabled={saving}
-                className="px-4 py-2.5 rounded-lg border border-[#E5E5E5] bg-white text-sm font-medium text-[#666666] hover:text-[#111111] hover:bg-[#FAFAFA] transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors"
               >
+                <Save className="h-4 w-4" />
                 {saving ? 'Menyimpan...' : 'Simpan Draft'}
               </button>
             </div>
@@ -706,25 +887,27 @@ export const ApplicationForm: React.FC = () => {
               <button
                 type="submit"
                 disabled={saving}
-                className="px-6 py-2.5 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
                 style={{
                   backgroundColor: 'var(--theme-accent)',
                   color: 'var(--theme-accent-fg)',
                 }}
               >
+                <Send className="h-4 w-4" />
                 {saving ? 'Mengirim...' : 'Kirim Pendaftaran'}
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleNextStep}
-                className="px-6 py-2.5 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold shadow-sm transition-opacity hover:opacity-90"
                 style={{
                   backgroundColor: 'var(--theme-accent)',
                   color: 'var(--theme-accent-fg)',
                 }}
               >
                 Lanjut
+                <ArrowRight className="h-4 w-4" />
               </button>
             )}
           </div>
@@ -735,9 +918,31 @@ export const ApplicationForm: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto">
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold text-slate-800">Formulir Pendaftaran</h2>
-        <p className="text-slate-600 mt-1">Lengkapi semua data dengan benar dan teliti</p>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-bold text-slate-800">Formulir Pendaftaran</h2>
+          <p className="text-slate-600 mt-1">Lengkapi semua data dengan benar dan teliti</p>
+        </div>
+        <div className="flex-shrink-0">
+          {draftSaveState === 'saving' && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+              Menyimpan otomatis...
+            </span>
+          )}
+          {draftSaveState === 'saved' && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-700">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+              Draft tersimpan
+            </span>
+          )}
+          {draftSaveState === 'error' && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              Tersimpan di browser (offline)
+            </span>
+          )}
+        </div>
       </div>
 
       {message && (

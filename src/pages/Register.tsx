@@ -304,47 +304,53 @@ export const Register: React.FC = () => {
 
   if (isEditorial) {
     return (
-      <div className={`min-h-screen text-[#111111] flex flex-col ${isHeritage ? 'bg-[#FAF8F5]' : 'bg-white'}`}>
-        <header className="border-b border-[#E5E5E5] bg-white">
+      <div className={`min-h-screen flex flex-col ${isHeritage ? 'bg-[#FAF8F5] text-[#1C1917]' : 'bg-[#F7F8FA] text-slate-900'}`}>
+        <header className={`border-b bg-white ${isHeritage ? 'border-[#E7E2D8]' : 'border-slate-200'}`}>
           <div className="max-w-[460px] w-full mx-auto px-4 h-14 flex items-center justify-between">
-            <Link to="/" className="text-sm font-semibold tracking-tight text-[#111111] flex items-center gap-2">
+            <Link to="/" className="text-sm font-semibold tracking-tight text-slate-900 flex items-center gap-2">
               {logoUrl ? (
                 <img src={logoUrl} alt="Logo" className="h-6 w-6 object-contain" />
               ) : (
                 <span
-                  className="h-2 w-2 rounded-full"
+                  className="h-2.5 w-2.5 rounded-full"
                   style={{ backgroundColor: isHeritage ? '#B08D57' : 'var(--theme-accent)' }}
                 />
               )}
               <span className={isHeritage ? 'font-serif-editorial text-base' : undefined}>Portal SPMB</span>
             </Link>
-            <Link to="/login" className="text-xs font-medium text-[#666666] hover:text-[#111111]">
+            <Link to="/login" className="text-xs font-semibold text-slate-600 hover:text-slate-900">
               ← Sudah Punya Akun
             </Link>
           </div>
         </header>
 
         <main className="flex-1 flex items-center justify-center px-4 py-10">
-          <div className={`w-full max-w-[440px] space-y-6 ${isHeritage ? 'bg-white border border-[#E7E2D8] rounded-lg p-6 sm:p-8' : ''}`}>
+          <div
+            className={`w-full max-w-[450px] space-y-6 bg-white p-6 sm:p-8 shadow-sm ${
+              isHeritage
+                ? 'border border-[#E7E2D8] rounded-xl'
+                : 'border border-slate-200 rounded-2xl'
+            }`}
+          >
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-[#111111]">Buat Akun Pendaftaran</h1>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900">Buat Akun Pendaftaran</h1>
               {isHeritage && (
                 <div className="h-[1.5px] w-12 mt-2" style={{ backgroundColor: '#B08D57' }} />
               )}
-              <p className="text-sm text-[#666666] mt-2">
+              <p className="text-sm text-slate-600 mt-2">
                 Langkah awal untuk mengisi formulir dan memantau status seleksi.
               </p>
             </div>
 
             {registrationClosedReason && (
-              <div className="p-3.5 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] flex items-start gap-2.5 text-sm text-[#111111]">
+              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 flex items-start gap-2.5 text-sm text-amber-800">
                 <span className="h-2 w-2 rounded-full bg-amber-500 mt-1.5 flex-shrink-0" />
                 <span>{registrationClosedReason}</span>
               </div>
             )}
 
             {error && (
-              <div className="p-3.5 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] flex items-start gap-2.5 text-sm text-[#111111]">
+              <div className="p-3.5 rounded-xl border border-red-200 bg-red-50 flex items-start gap-2.5 text-sm text-red-800">
                 <span className="h-2 w-2 rounded-full bg-red-600 mt-1.5 flex-shrink-0" />
                 <span>{error}</span>
               </div>
@@ -352,7 +358,7 @@ export const Register: React.FC = () => {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label htmlFor="fullName" className="block text-sm font-medium text-[#111111] mb-1.5">
+                <label htmlFor="fullName" className="block text-sm font-medium text-slate-800 mb-1.5">
                   Nama Lengkap Siswa
                 </label>
                 <input
@@ -362,14 +368,14 @@ export const Register: React.FC = () => {
                   onChange={(e) => setFullName(e.target.value)}
                   required
                   autoComplete="name"
-                  className="w-full px-3.5 py-2.5 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 outline-none"
                   placeholder="Nama lengkap sesuai akta"
                   disabled={loading}
                 />
               </div>
 
               <div>
-                <label htmlFor="email" className="block text-sm font-medium text-[#111111] mb-1.5">
+                <label htmlFor="email" className="block text-sm font-medium text-slate-800 mb-1.5">
                   Email Aktif
                 </label>
                 <input
@@ -379,14 +385,14 @@ export const Register: React.FC = () => {
                   onChange={(e) => setEmail(e.target.value)}
                   required
                   autoComplete="email"
-                  className="w-full px-3.5 py-2.5 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 outline-none"
                   placeholder="nama@email.com"
                   disabled={loading}
                 />
               </div>
 
               <div>
-                <label htmlFor="phoneNumber" className="block text-sm font-medium text-[#111111] mb-1.5">
+                <label htmlFor="phoneNumber" className="block text-sm font-medium text-slate-800 mb-1.5">
                   Nomor HP / WhatsApp
                 </label>
                 <input
@@ -396,17 +402,17 @@ export const Register: React.FC = () => {
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   required
                   autoComplete="tel"
-                  className="w-full px-3.5 py-2.5 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none tabular-nums"
+                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 outline-none tabular-nums"
                   placeholder="08123456789"
                   disabled={loading}
                 />
-                <p className="text-xs text-[#666666] mt-1">
+                <p className="text-xs text-slate-500 mt-1">
                   Digunakan untuk pengiriman notifikasi status pendaftaran via WhatsApp.
                 </p>
               </div>
 
               <div>
-                <label htmlFor="password" className="block text-sm font-medium text-[#111111] mb-1.5">
+                <label htmlFor="password" className="block text-sm font-medium text-slate-800 mb-1.5">
                   Password
                 </label>
                 <div className="relative">
@@ -417,14 +423,14 @@ export const Register: React.FC = () => {
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     autoComplete="new-password"
-                    className="w-full px-3.5 py-2.5 pr-11 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                    className="w-full px-3.5 py-2.5 pr-11 bg-white border border-slate-300 rounded-xl text-slate-900 outline-none"
                     placeholder="Minimal 6 karakter"
                     disabled={loading}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#666666] hover:text-[#111111]"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900"
                     aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -433,7 +439,7 @@ export const Register: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="confirmPassword" className="block text-sm font-medium text-[#111111] mb-1.5">
+                <label htmlFor="confirmPassword" className="block text-sm font-medium text-slate-800 mb-1.5">
                   Konfirmasi Password
                 </label>
                 <div className="relative">
@@ -444,14 +450,14 @@ export const Register: React.FC = () => {
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     required
                     autoComplete="new-password"
-                    className="w-full px-3.5 py-2.5 pr-11 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                    className="w-full px-3.5 py-2.5 pr-11 bg-white border border-slate-300 rounded-xl text-slate-900 outline-none"
                     placeholder="Ulangi password"
                     disabled={loading}
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#666666] hover:text-[#111111]"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900"
                     aria-label={showConfirmPassword ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}
                   >
                     {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -462,7 +468,7 @@ export const Register: React.FC = () => {
               <button
                 type="submit"
                 disabled={loading || Boolean(registrationClosedReason)}
-                className="w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50 mt-2"
+                className="w-full py-2.5 px-4 rounded-xl text-sm font-semibold shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50 mt-2"
                 style={{
                   backgroundColor: 'var(--theme-accent)',
                   color: 'var(--theme-accent-fg)',
@@ -472,7 +478,7 @@ export const Register: React.FC = () => {
               </button>
             </form>
 
-            <p className="text-center text-sm text-[#666666]">
+            <p className="text-center text-sm text-slate-600">
               Sudah punya akun?{' '}
               <Link
                 to="/login"

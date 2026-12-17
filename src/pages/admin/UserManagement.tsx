@@ -3,7 +3,20 @@ import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { DataTable, Column } from '../../components/shared/DataTable';
 import { ConfirmDialog } from '../../components/shared/ConfirmDialog';
-import { Plus, Edit2, Trash2, Key, Eye, EyeOff, Copy, Check, AlertCircle } from 'lucide-react';
+import {
+  Plus,
+  Edit2,
+  Trash2,
+  Key,
+  Eye,
+  EyeOff,
+  Copy,
+  Check,
+  AlertCircle,
+  CheckCircle,
+  MessageCircle,
+  RefreshCw,
+} from 'lucide-react';
 
 interface User {
   id: string;
@@ -15,8 +28,8 @@ interface User {
   created_at: string;
 }
 
-const generateSecurePassword = (length = 12): string => {
-  const charset = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*';
+const generateSecurePassword = (length = 10): string => {
+  const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
   const randomValues = new Uint32Array(length);
   crypto.getRandomValues(randomValues);
   let password = '';
@@ -40,26 +53,23 @@ const extractFunctionError = async (error: any, data: any): Promise<string> => {
       // Ignore JSON parse failure on non-JSON response
     }
   }
-  return error?.message || 'Unknown error';
+  return error?.message || 'Terjadi kesalahan';
 };
 
 export const UserManagement: React.FC = () => {
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [selectedRole, setSelectedRole] = useState<string>('all');
   const [createModal, setCreateModal] = useState(false);
   const [editModal, setEditModal] = useState<User | null>(null);
   const [passwordModal, setPasswordModal] = useState<{ user: User; password: string } | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<{ isOpen: boolean; userId: string | null }>({
     isOpen: false,
-    userId: null
+    userId: null,
   });
-  const [resetPasswordDialog, setResetPasswordDialog] = useState<{ isOpen: boolean; user: User | null }>({
-    isOpen: false,
-    user: null
-  });
+  const [resetPasswordUser, setResetPasswordUser] = useState<User | null>(null);
 
   useEffect(() => {
     fetchUsers();
@@ -68,7 +78,6 @@ export const UserManagement: React.FC = () => {
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      setErrorMsg(null);
       const { data, error } = await supabase.rpc('admin_get_all_profiles');
 
       if (error) {
@@ -78,11 +87,11 @@ export const UserManagement: React.FC = () => {
       setUsers((data || []) as User[]);
     } catch (error: any) {
       console.error('[UserManagement] Exception fetching users:', error);
-      const message = error?.message || 'Failed to load users';
+      const message = error?.message || 'Gagal memuat daftar pengguna';
       if (message.includes('Admin only') || message.includes('Forbidden')) {
-        setErrorMsg('Access denied. Admin privileges required.');
+        setFeedback({ type: 'error', text: 'Akses ditolak. Memerlukan hak akses admin.' });
       } else {
-        setErrorMsg('Failed to load users: ' + message);
+        setFeedback({ type: 'error', text: 'Gagal memuat pengguna: ' + message });
       }
     } finally {
       setLoading(false);
@@ -91,8 +100,9 @@ export const UserManagement: React.FC = () => {
 
   const handleDelete = async (userId: string) => {
     try {
+      setFeedback(null);
       const { data, error } = await supabase.functions.invoke('admin-users', {
-        body: { action: 'delete', target_user_id: userId }
+        body: { action: 'delete', target_user_id: userId },
       });
 
       if (error || data?.error) {
@@ -100,89 +110,94 @@ export const UserManagement: React.FC = () => {
       }
 
       await fetchUsers();
+      setFeedback({ type: 'success', text: 'Akun pengguna berhasil dihapus.' });
     } catch (error: any) {
       console.error('[UserManagement] Exception deleting user:', error);
       await fetchUsers();
 
       const msg = error?.message || 'Unknown error';
       if (msg.includes('Forbidden') || msg.includes('Admin')) {
-        alert('Access denied. Admin privileges required.');
+        setFeedback({ type: 'error', text: 'Akses ditolak. Memerlukan hak akses admin.' });
       } else if (msg.includes('Cannot delete yourself')) {
-        alert('You cannot delete your own account.');
+        setFeedback({ type: 'error', text: 'Anda tidak dapat menghapus akun Anda sendiri.' });
       } else {
-        alert('Failed to delete user: ' + msg);
+        setFeedback({ type: 'error', text: 'Gagal menghapus pengguna: ' + msg });
       }
     } finally {
       setDeleteDialog({ isOpen: false, userId: null });
     }
   };
 
-  const filteredUsers = selectedRole === 'all'
-    ? users
-    : users.filter(u => u.role === selectedRole);
+  const filteredUsers =
+    selectedRole === 'all' ? users : users.filter((u) => u.role === selectedRole);
 
   const columns: Column<User>[] = [
     {
       key: 'full_name',
-      label: 'Name',
+      label: 'Nama',
       sortable: true,
       render: (item) => (
         <div>
           <div className="font-medium text-slate-800">{item.full_name || 'N/A'}</div>
           <div className="text-xs text-slate-500">{item.id.slice(0, 8)}...</div>
         </div>
-      )
+      ),
     },
     {
       key: 'email',
       label: 'Email',
       sortable: true,
-      render: (item) => <span className="text-slate-600">{item.email || 'N/A'}</span>
+      render: (item) => <span className="text-slate-600">{item.email || 'N/A'}</span>,
     },
     {
       key: 'role',
       label: 'Role',
       sortable: true,
       render: (item) => (
-        <span className={`px-2 py-1 rounded-full text-xs font-medium ${item.role === 'admin'
-          ? 'bg-purple-100 text-purple-700'
-          : 'bg-blue-100 text-blue-700'
-          }`}>
-          {item.role}
+        <span
+          className={`px-2 py-1 rounded-full text-xs font-medium ${
+            item.role === 'admin'
+              ? 'bg-purple-100 text-purple-700'
+              : 'bg-blue-100 text-blue-700'
+          }`}
+        >
+          {item.role === 'admin' ? 'Admin' : 'Siswa'}
         </span>
-      )
+      ),
     },
     {
       key: 'phone',
-      label: 'Phone',
-      render: (item) => <span className="text-slate-600">{item.phone || '-'}</span>
+      label: 'Telepon / WA',
+      render: (item) => <span className="text-slate-600">{item.phone || '-'}</span>,
     },
     {
       key: 'is_active',
       label: 'Status',
       sortable: true,
       render: (item) => (
-        <span className={`px-2 py-1 rounded-full text-xs font-medium ${item.is_active
-          ? 'bg-emerald-100 text-emerald-700'
-          : 'bg-red-100 text-red-700'
-          }`}>
-          {item.is_active ? 'Active' : 'Inactive'}
+        <span
+          className={`px-2 py-1 rounded-full text-xs font-medium ${
+            item.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+          }`}
+        >
+          {item.is_active ? 'Aktif' : 'Nonaktif'}
         </span>
-      )
+      ),
     },
     {
       key: 'created_at',
-      label: 'Created',
+      label: 'Dibuat',
       sortable: true,
-      render: (item) => new Date(item.created_at).toLocaleDateString('id-ID', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric'
-      })
+      render: (item) =>
+        new Date(item.created_at).toLocaleDateString('id-ID', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        }),
     },
     {
       key: 'actions',
-      label: 'Actions',
+      label: 'Aksi',
       render: (item) => {
         const isSelf = currentUser?.id === item.id;
         return (
@@ -193,18 +208,22 @@ export const UserManagement: React.FC = () => {
                 setEditModal(item);
               }}
               className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-              title="Edit"
+              title="Edit Pengguna"
             >
               <Edit2 className="h-4 w-4" />
             </button>
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                setResetPasswordDialog({ isOpen: true, user: item });
+                setResetPasswordUser(item);
               }}
               disabled={isSelf}
               className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              title={isSelf ? 'Cannot reset your own password here' : 'Reset Password'}
+              title={
+                isSelf
+                  ? 'Gunakan menu Ganti Password di sidebar untuk akun sendiri'
+                  : 'Reset Password'
+              }
             >
               <Key className="h-4 w-4" />
             </button>
@@ -215,58 +234,20 @@ export const UserManagement: React.FC = () => {
               }}
               disabled={isSelf}
               className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              title={isSelf ? 'Cannot delete your own account' : 'Delete'}
+              title={isSelf ? 'Tidak dapat menghapus akun sendiri' : 'Hapus Pengguna'}
             >
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
         );
-      }
-    }
+      },
+    },
   ];
-
-  const handleResetPassword = async (user: User) => {
-    const newPassword = generateSecurePassword();
-
-    try {
-      const { data, error } = await supabase.functions.invoke('admin-users', {
-        body: {
-          action: 'reset_password',
-          target_user_id: user.id,
-          new_password: newPassword
-        }
-      });
-
-      if (error || data?.error) {
-        throw new Error(await extractFunctionError(error, data));
-      }
-
-      if (data && data.success) {
-        setPasswordModal({ user, password: data.new_password || newPassword });
-      } else {
-        throw new Error('Password reset failed');
-      }
-    } catch (error: any) {
-      console.error('Error resetting password:', error);
-      const msg = error?.message || 'Unknown error';
-
-      if (msg.toLowerCase().includes('not found')) {
-        await fetchUsers();
-        alert('User not found. The list has been refreshed.');
-      } else if (msg.includes('Forbidden') || msg.includes('Admin')) {
-        alert('Access denied. Admin privileges required.');
-      } else if (msg.includes('Cannot reset your own password')) {
-        alert('You cannot reset your own password. Use the normal password change flow.');
-      } else {
-        alert('Failed to reset password: ' + msg);
-      }
-    }
-  };
 
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="text-slate-600">Loading users...</div>
+        <div className="text-slate-600">Memuat daftar pengguna...</div>
       </div>
     );
   }
@@ -275,47 +256,58 @@ export const UserManagement: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">User Management</h2>
-          <p className="text-slate-600 mt-1">Manage all system users and admin accounts</p>
+          <h2 className="text-2xl font-bold text-slate-800">Manajemen Pengguna</h2>
+          <p className="text-slate-600 mt-1">Kelola akun siswa dan administrator sistem</p>
         </div>
         <div className="flex gap-2">
           <button
             onClick={() => fetchUsers()}
             className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 transition-colors"
-            title="Refresh"
+            title="Muat Ulang"
           >
-            Refresh
+            Muat Ulang
           </button>
           <button
             onClick={() => setCreateModal(true)}
             className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
           >
             <Plus className="h-4 w-4" />
-            Create User
+            Buat Akun Pengguna
           </button>
         </div>
       </div>
 
-      {errorMsg && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
-          <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-red-800">{errorMsg}</p>
+      {feedback && (
+        <div
+          className={`rounded-lg p-4 border flex items-start gap-3 ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-800'
+          }`}
+        >
+          {feedback.type === 'success' ? (
+            <CheckCircle className="h-5 w-5 text-emerald-600 flex-shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+          )}
+          <p className="text-sm">{feedback.text}</p>
         </div>
       )}
 
       <div className="flex flex-wrap gap-3">
         {[
-          { key: 'all', label: 'All Users', count: users.length },
-          { key: 'admin', label: 'Admins', count: users.filter(u => u.role === 'admin').length },
-          { key: 'student', label: 'Students', count: users.filter(u => u.role === 'student').length }
-        ].map(filter => (
+          { key: 'all', label: 'Semua Pengguna', count: users.length },
+          { key: 'admin', label: 'Admin', count: users.filter((u) => u.role === 'admin').length },
+          { key: 'student', label: 'Siswa', count: users.filter((u) => u.role === 'student').length },
+        ].map((filter) => (
           <button
             key={filter.key}
             onClick={() => setSelectedRole(filter.key)}
-            className={`px-4 py-2 rounded-lg transition-colors ${selectedRole === filter.key
-              ? 'bg-blue-600 text-white'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-              }`}
+            className={`px-4 py-2 rounded-lg transition-colors ${
+              selectedRole === filter.key
+                ? 'bg-blue-600 text-white'
+                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
           >
             {filter.label} ({filter.count})
           </button>
@@ -326,8 +318,8 @@ export const UserManagement: React.FC = () => {
         data={filteredUsers}
         columns={columns}
         searchable={true}
-        searchPlaceholder="Search by name or email..."
-        emptyMessage="No users found"
+        searchPlaceholder="Cari berdasarkan nama atau email..."
+        emptyMessage="Tidak ada pengguna ditemukan"
       />
 
       <ConfirmDialog
@@ -338,36 +330,38 @@ export const UserManagement: React.FC = () => {
             handleDelete(deleteDialog.userId);
           }
         }}
-        title="Delete User"
-        message="Are you sure you want to delete this user? This action cannot be undone and will also delete all associated data."
-        confirmText="Delete"
+        title="Hapus Pengguna"
+        message="Apakah Anda yakin ingin menghapus akun ini? Tindakan ini tidak dapat dibatalkan dan akan menghapus data terkait."
+        confirmText="Hapus"
         variant="danger"
       />
 
-      <ConfirmDialog
-        isOpen={resetPasswordDialog.isOpen}
-        onClose={() => setResetPasswordDialog({ isOpen: false, user: null })}
-        onConfirm={() => {
-          if (resetPasswordDialog.user) {
-            handleResetPassword(resetPasswordDialog.user);
-          }
-        }}
-        title="Reset Password"
-        message={`Reset password for ${resetPasswordDialog.user?.email || 'this user'}? Their existing password will immediately stop working.`}
-        confirmText="Reset Password"
-        variant="warning"
-      />
+      {resetPasswordUser && (
+        <ResetPasswordModal
+          user={resetPasswordUser}
+          onClose={() => setResetPasswordUser(null)}
+          onSuccess={(password) => {
+            const target = resetPasswordUser;
+            setResetPasswordUser(null);
+            setPasswordModal({ user: target, password });
+            setFeedback({
+              type: 'success',
+              text: `Password untuk ${target.email} berhasil direset.`,
+            });
+          }}
+        />
+      )}
 
       {createModal && (
         <CreateUserModal
           onClose={() => setCreateModal(false)}
-          onSuccess={() => {
-            setCreateModal(false);
-            fetchUsers();
-          }}
           onPasswordGenerated={(user, password) => {
             setCreateModal(false);
             setPasswordModal({ user, password });
+            setFeedback({
+              type: 'success',
+              text: `Akun ${user.role === 'admin' ? 'Admin' : 'Siswa'} (${user.email}) berhasil dibuat.`,
+            });
             fetchUsers();
           }}
         />
@@ -378,8 +372,9 @@ export const UserManagement: React.FC = () => {
           user={editModal}
           isSelf={currentUser?.id === editModal.id}
           onClose={() => setEditModal(null)}
-          onSuccess={() => {
+          onSuccess={(msg) => {
             setEditModal(null);
+            if (msg) setFeedback({ type: 'success', text: msg });
             fetchUsers();
           }}
         />
@@ -396,9 +391,134 @@ export const UserManagement: React.FC = () => {
   );
 };
 
+interface ResetPasswordModalProps {
+  user: User;
+  onClose: () => void;
+  onSuccess: (password: string) => void;
+}
+
+const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ user, onClose, onSuccess }) => {
+  const [newPassword, setNewPassword] = useState(() => generateSecurePassword());
+  const [showPassword, setShowPassword] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+
+    if (newPassword.trim().length < 6) {
+      setErrorMsg('Password minimal 6 karakter.');
+      return;
+    }
+
+    try {
+      setSaving(true);
+      const { data, error } = await supabase.functions.invoke('admin-users', {
+        body: {
+          action: 'reset_password',
+          target_user_id: user.id,
+          new_password: newPassword.trim(),
+        },
+      });
+
+      if (error || data?.error) {
+        throw new Error(await extractFunctionError(error, data));
+      }
+
+      if (data && data.success) {
+        onSuccess(data.new_password || newPassword.trim());
+      } else {
+        throw new Error('Gagal mereset password');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Gagal mereset password pengguna.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full">
+        <div className="p-6 border-b border-slate-200">
+          <h3 className="text-xl font-bold text-slate-800">Reset Password Pengguna</h3>
+          <p className="text-sm text-slate-600 mt-1">
+            {user.full_name} ({user.email})
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {errorMsg && (
+            <div className="bg-red-50 border border-red-200 rounded-lg p-3 flex items-start gap-2 text-sm text-red-800">
+              <AlertCircle className="h-4 w-4 text-red-600 flex-shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900">
+            Anda dapat menggunakan password acak atau mengetikkan password khusus yang mudah diingat
+            oleh siswa/orang tua (minimal 6 karakter). Password lama akan langsung diganti.
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">
+              Password Baru *
+            </label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  minLength={6}
+                  required
+                  className="w-full px-4 py-2 pr-10 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewPassword(generateSecurePassword())}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 text-sm"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Acak
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-2 flex gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className="flex-1 px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex-1 px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors disabled:opacity-50"
+            >
+              {saving ? 'Mereset...' : 'Reset Password'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
 interface CreateUserModalProps {
   onClose: () => void;
-  onSuccess: () => void;
   onPasswordGenerated: (user: User, password: string) => void;
 }
 
@@ -411,26 +531,29 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const generateRandomPassword = () => {
     setPassword(generateSecurePassword());
+    setShowPassword(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
 
     if (!email.trim() || !password || !fullName.trim()) {
-      alert('Email, password, and full name are required');
+      setFormError('Nama lengkap, email, dan password wajib diisi.');
       return;
     }
 
     if (password.length < 6) {
-      alert('Password must be at least 6 characters');
+      setFormError('Password minimal 6 karakter.');
       return;
     }
 
     if (emailError) {
-      alert('Please fix the email error before submitting');
+      setFormError('Perbaiki error email terlebih dahulu.');
       return;
     }
 
@@ -444,8 +567,8 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
           password: password,
           full_name: fullName.trim(),
           role: role,
-          phone: phone?.trim() || null
-        }
+          phone: phone?.trim() || null,
+        },
       });
 
       if (error || data?.error) {
@@ -460,24 +583,28 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
           role: data.role,
           phone: phone.trim() || null,
           is_active: true,
-          created_at: new Date().toISOString()
+          created_at: new Date().toISOString(),
         };
 
         onPasswordGenerated(newUser, password);
       } else {
-        throw new Error(data?.error || 'Failed to create user');
+        throw new Error(data?.error || 'Gagal membuat akun');
       }
     } catch (error: any) {
       console.error('Error creating user:', error);
-      const msg = error?.message || 'Unknown error';
+      const msg = error?.message || 'Terjadi kesalahan';
       const lower = msg.toLowerCase();
 
-      if (lower.includes('already exists') || lower.includes('already been registered') || lower.includes('already registered')) {
-        setEmailError('A user with this email already exists');
+      if (
+        lower.includes('already exists') ||
+        lower.includes('already been registered') ||
+        lower.includes('already registered')
+      ) {
+        setEmailError('Email ini sudah terdaftar di sistem.');
       } else if (msg.includes('Forbidden') || msg.includes('Admin')) {
-        alert('Access denied. Admin privileges required.');
+        setFormError('Akses ditolak. Memerlukan hak akses admin.');
       } else {
-        alert('Failed to create user: ' + msg);
+        setFormError('Gagal membuat akun: ' + msg);
       }
     } finally {
       setSaving(false);
@@ -486,18 +613,26 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[90vh] overflow-y-auto">
         <div className="p-6 border-b border-slate-200">
-          <h3 className="text-xl font-bold text-slate-800">Create New User</h3>
+          <h3 className="text-xl font-bold text-slate-800">Buat Akun Pengguna Baru</h3>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {formError && (
+            <div className="bg-red-50 border border-red-200 rounded-lg p-3 flex items-start gap-2 text-sm text-red-800">
+              <AlertCircle className="h-4 w-4 text-red-600 flex-shrink-0 mt-0.5" />
+              <span>{formError}</span>
+            </div>
+          )}
+
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">Full Name *</label>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Nama Lengkap *</label>
             <input
               type="text"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
+              placeholder="Nama lengkap siswa atau admin"
               className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
               required
             />
@@ -505,32 +640,31 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">Email *</label>
-            <div className="relative">
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (emailError) setEmailError(null);
-                }}
-                className={`w-full px-4 py-2 border rounded-lg focus:ring-2 outline-none ${emailError
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (emailError) setEmailError(null);
+              }}
+              placeholder="siswa@email.com"
+              className={`w-full px-4 py-2 border rounded-lg focus:ring-2 outline-none ${
+                emailError
                   ? 'border-red-300 focus:ring-red-500'
                   : 'border-slate-300 focus:ring-blue-500'
-                  }`}
-                required
-              />
-            </div>
-            {emailError && (
-              <p className="text-sm text-red-600 mt-1">{emailError}</p>
-            )}
+              }`}
+              required
+            />
+            {emailError && <p className="text-sm text-red-600 mt-1">{emailError}</p>}
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">Phone</label>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Nomor WhatsApp / HP</label>
             <input
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
+              placeholder="081234567890"
               className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
             />
           </div>
@@ -540,10 +674,10 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as 'admin' | 'student')}
-              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
             >
-              <option value="student">Student</option>
-              <option value="admin">Admin</option>
+              <option value="student">Siswa (Calon Peserta Didik)</option>
+              <option value="admin">Admin (Panitia / Operator)</option>
             </select>
           </div>
 
@@ -571,9 +705,9 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
               <button
                 type="button"
                 onClick={generateRandomPassword}
-                className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors"
+                className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors text-sm"
               >
-                Generate
+                Acak
               </button>
             </div>
           </div>
@@ -585,14 +719,14 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onPasswordGe
               className="flex-1 px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors"
               disabled={saving}
             >
-              Cancel
+              Batal
             </button>
             <button
               type="submit"
               disabled={saving || !!emailError}
               className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {saving ? 'Creating...' : 'Create User'}
+              {saving ? 'Membuat...' : 'Buat Akun'}
             </button>
           </div>
         </form>
@@ -605,7 +739,7 @@ interface EditUserModalProps {
   user: User;
   isSelf: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (message?: string) => void;
 }
 
 const EditUserModal: React.FC<EditUserModalProps> = ({ user, isSelf, onClose, onSuccess }) => {
@@ -614,10 +748,12 @@ const EditUserModal: React.FC<EditUserModalProps> = ({ user, isSelf, onClose, on
   const [role, setRole] = useState(user.role);
   const [isActive, setIsActive] = useState(user.is_active);
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setErrorMsg(null);
 
     try {
       const { error } = await supabase.rpc('admin_update_profile', {
@@ -626,25 +762,38 @@ const EditUserModal: React.FC<EditUserModalProps> = ({ user, isSelf, onClose, on
         new_email: user.email,
         new_phone: phone.trim(),
         new_role: role,
-        new_is_active: isActive
+        new_is_active: isActive,
       });
 
       if (error) {
         throw error;
       }
 
-      onSuccess();
+      if (!isSelf && isActive !== user.is_active) {
+        supabase.functions
+          .invoke('admin-users', {
+            body: {
+              action: 'set_ban',
+              target_user_id: user.id,
+              is_active: isActive,
+            },
+          })
+          .catch((banErr) => {
+            console.error('[EditUserModal] Best-effort set_ban failed:', banErr);
+          });
+      }
+
+      onSuccess(`Data pengguna ${user.email} berhasil diperbarui.`);
     } catch (error: any) {
       console.error('[EditUserModal] Exception updating user:', error);
-      const msg = error?.message || 'Unknown error';
+      const msg = error?.message || 'Terjadi kesalahan';
 
       if (msg.includes('Admin only') || msg.includes('Forbidden')) {
-        alert('Access denied. Admin privileges required.');
+        setErrorMsg('Akses ditolak. Memerlukan hak akses admin.');
       } else if (msg.toLowerCase().includes('not found')) {
-        alert('User not found. The user may have been deleted.');
         onSuccess();
       } else {
-        alert('Failed to update user: ' + msg);
+        setErrorMsg('Gagal memperbarui pengguna: ' + msg);
       }
     } finally {
       setSaving(false);
@@ -655,13 +804,20 @@ const EditUserModal: React.FC<EditUserModalProps> = ({ user, isSelf, onClose, on
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
       <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full">
         <div className="p-6 border-b border-slate-200">
-          <h3 className="text-xl font-bold text-slate-800">Edit User</h3>
+          <h3 className="text-xl font-bold text-slate-800">Edit Pengguna</h3>
           <p className="text-sm text-slate-600 mt-1">{user.email}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {errorMsg && (
+            <div className="bg-red-50 border border-red-200 rounded-lg p-3 flex items-start gap-2 text-sm text-red-800">
+              <AlertCircle className="h-4 w-4 text-red-600 flex-shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">Full Name</label>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Nama Lengkap</label>
             <input
               type="text"
               value={fullName}
@@ -671,7 +827,7 @@ const EditUserModal: React.FC<EditUserModalProps> = ({ user, isSelf, onClose, on
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">Phone</label>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Nomor WhatsApp / HP</label>
             <input
               type="tel"
               value={phone}
@@ -686,9 +842,9 @@ const EditUserModal: React.FC<EditUserModalProps> = ({ user, isSelf, onClose, on
               value={role}
               onChange={(e) => setRole(e.target.value as 'admin' | 'student')}
               disabled={isSelf}
-              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed bg-white"
             >
-              <option value="student">Student</option>
+              <option value="student">Siswa</option>
               <option value="admin">Admin</option>
             </select>
           </div>
@@ -702,12 +858,14 @@ const EditUserModal: React.FC<EditUserModalProps> = ({ user, isSelf, onClose, on
               disabled={isSelf}
               className="h-4 w-4 text-blue-600 border-slate-300 rounded disabled:opacity-50 disabled:cursor-not-allowed"
             />
-            <label htmlFor="is_active" className="text-sm font-medium text-slate-700">Active Account</label>
+            <label htmlFor="is_active" className="text-sm font-medium text-slate-700">
+              Akun Aktif
+            </label>
           </div>
 
           {isSelf && (
             <p className="text-xs text-slate-500">
-              You cannot change your own admin role or deactivate your own account.
+              Anda tidak dapat mengubah role admin atau menonaktifkan akun Anda sendiri.
             </p>
           )}
 
@@ -718,14 +876,14 @@ const EditUserModal: React.FC<EditUserModalProps> = ({ user, isSelf, onClose, on
               className="flex-1 px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors"
               disabled={saving}
             >
-              Cancel
+              Batal
             </button>
             <button
               type="submit"
               disabled={saving}
               className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
             >
-              {saving ? 'Saving...' : 'Save Changes'}
+              {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
             </button>
           </div>
         </form>
@@ -741,53 +899,105 @@ interface PasswordDisplayModalProps {
 }
 
 const PasswordDisplayModal: React.FC<PasswordDisplayModalProps> = ({ user, password, onClose }) => {
-  const [copied, setCopied] = useState(false);
+  const [copiedPassword, setCopiedPassword] = useState(false);
+  const [copiedFull, setCopiedFull] = useState(false);
 
-  const copyToClipboard = () => {
+  const loginUrl = `${window.location.origin}/login`;
+  const fullMessage = `Halo ${user.full_name || 'Calon Siswa'}, berikut informasi login Portal SPMB Anda:\n\nLink Login: ${loginUrl}\nEmail: ${user.email}\nPassword: ${password}\n\nSilakan masuk dan segera ganti password Anda jika diperlukan.`;
+
+  const waDigits = (user.phone || '').replace(/\D/g, '');
+  const waHref = waDigits
+    ? `https://wa.me/${waDigits.startsWith('0') ? `62${waDigits.slice(1)}` : waDigits}?text=${encodeURIComponent(fullMessage)}`
+    : null;
+
+  const copyPassword = () => {
     navigator.clipboard.writeText(password);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setCopiedPassword(true);
+    setTimeout(() => setCopiedPassword(false), 2000);
+  };
+
+  const copyFullMessage = () => {
+    navigator.clipboard.writeText(fullMessage);
+    setCopiedFull(true);
+    setTimeout(() => setCopiedFull(false), 2000);
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
       <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full">
         <div className="p-6 border-b border-slate-200">
-          <h3 className="text-xl font-bold text-slate-800">Password Created</h3>
-          <p className="text-sm text-slate-600 mt-1">User: {user.email}</p>
+          <h3 className="text-xl font-bold text-slate-800">Kredensial Akun</h3>
+          <p className="text-sm text-slate-600 mt-1">
+            {user.full_name} · {user.email}
+          </p>
         </div>
 
-        <div className="p-6">
-          <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-4">
-            <p className="text-sm text-amber-900 font-medium mb-1">Important!</p>
+        <div className="p-6 space-y-4">
+          <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
+            <p className="text-sm text-amber-900 font-medium mb-1">Penting!</p>
             <p className="text-xs text-amber-800">
-              This password will only be shown once. Make sure to copy and save it securely.
+              Password ini hanya ditampilkan satu kali. Pastikan Anda menyalin atau mengirimkannya
+              kepada pengguna sebelum menutup jendela ini.
             </p>
           </div>
 
           <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
             <label className="block text-sm font-medium text-slate-700 mb-2">Password</label>
             <div className="flex items-center gap-2">
-              <code className="flex-1 px-4 py-3 bg-white border border-slate-300 rounded-lg font-mono text-lg">
+              <code className="flex-1 px-4 py-3 bg-white border border-slate-300 rounded-lg font-mono text-lg select-all">
                 {password}
               </code>
               <button
-                onClick={copyToClipboard}
+                type="button"
+                onClick={copyPassword}
                 className="p-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-                title="Copy to clipboard"
+                title="Salin Password"
               >
-                {copied ? <Check className="h-5 w-5" /> : <Copy className="h-5 w-5" />}
+                {copiedPassword ? <Check className="h-5 w-5" /> : <Copy className="h-5 w-5" />}
               </button>
             </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              onClick={copyFullMessage}
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 border border-slate-300 bg-white text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors"
+            >
+              {copiedFull ? (
+                <>
+                  <Check className="h-4 w-4 text-emerald-600" />
+                  Info Login Tersalin
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" />
+                  Salin Info Login Lengkap
+                </>
+              )}
+            </button>
+
+            {waHref && (
+              <a
+                href={waHref}
+                target="_blank"
+                rel="noreferrer"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 transition-colors"
+              >
+                <MessageCircle className="h-4 w-4" />
+                Kirim via WhatsApp
+              </a>
+            )}
           </div>
         </div>
 
         <div className="p-6 border-t border-slate-200">
           <button
+            type="button"
             onClick={onClose}
             className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
           >
-            I've Saved the Password
+            Saya Sudah Menyimpan Password
           </button>
         </div>
       </div>

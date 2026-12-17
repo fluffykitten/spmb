@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FileEdit, AlertCircle, CheckCircle, Clock, Download, MessageSquare, Calendar, Video, MapPin, Edit2, DollarSign, XCircle } from 'lucide-react';
+import { FileEdit, AlertCircle, CheckCircle, Clock, Download, MessageSquare, Calendar, Video, MapPin, Edit2, DollarSign, XCircle, ArrowRight, ClipboardList, FileUp, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -430,116 +430,159 @@ export const StudentDashboard: React.FC = () => {
       (d) => d.submission?.status === 'revision_requested',
     );
 
+    const cardClass = isHeritage
+      ? 'bg-white border border-[#E7E2D8] rounded-2xl shadow-sm'
+      : 'bg-white border border-slate-200 rounded-2xl shadow-sm';
+    const subCardClass = isHeritage
+      ? 'bg-[#FAF8F5] border border-[#E7E2D8] rounded-xl'
+      : 'bg-slate-50 border border-slate-200/80 rounded-xl';
+    const actionBtnClass = isHeritage
+      ? 'inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#E7E2D8] bg-[#FAF8F5] hover:bg-[#F5F1E8] text-xs font-semibold text-[#1C1917] transition-colors'
+      : 'inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors';
+
     return (
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-[#E5E5E5]">
+        <div className={`flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b ${isHeritage ? 'border-[#E7E2D8]' : 'border-slate-200'}`}>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#111111]">Ringkasan Pendaftaran</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Ringkasan Pendaftaran</h1>
             {isHeritage && (
               <div className="h-[1.5px] w-12 mt-1.5" style={{ backgroundColor: '#B08D57' }} />
             )}
-            <p className="text-sm text-[#666666] mt-1.5">
+            <p className="text-sm text-slate-600 mt-1.5">
               Pantau progres, kelengkapan berkas, dan jadwal seleksi Anda.
             </p>
           </div>
           {application?.registration_number && (
-            <div className="text-left sm:text-right">
-              <span className="block text-[11px] uppercase tracking-wider text-[#666666]">
+            <div className={`px-3.5 py-2 rounded-xl border bg-white shadow-sm text-left sm:text-right ${isHeritage ? 'border-[#E7E2D8]' : 'border-slate-200'}`}>
+              <span className="block text-[11px] font-medium uppercase tracking-wider text-slate-500">
                 Nomor Pendaftaran
               </span>
-              <span className="text-sm font-semibold text-[#111111] tabular-nums">
+              <span className="text-sm font-bold text-slate-900 tabular-nums">
                 {application.registration_number}
               </span>
             </div>
           )}
         </div>
 
-        {/* Flat Bento Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-          {/* Hero Status & Linear Timeline Card */}
-          <div className="md:col-span-2 bg-white border border-[#E5E5E5] rounded-lg p-6 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        {/* Soft Minimalism Bento Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {/* Hero Status & Connected Linear Stepper Card */}
+          <div className={`md:col-span-2 p-6 space-y-6 ${cardClass}`}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={application?.status || 'draft'} />
                   {batchName && (
-                    <span className="px-2.5 py-0.5 rounded-full border border-[#E5E5E5] bg-[#FAFAFA] text-xs font-medium text-[#666666]">
+                    <span className={`px-3 py-1 rounded-full border text-xs font-semibold ${isHeritage ? 'border-[#E7E2D8] bg-[#FAF8F5] text-[#57534E]' : 'border-slate-200 bg-slate-100 text-slate-700'}`}>
                       {batchName}
                     </span>
                   )}
                 </div>
-                <h2 className="text-lg font-semibold text-[#111111] pt-1">{actionGuide.current}</h2>
-                <p className="text-sm text-[#666666]">{actionGuide.next}</p>
+                <h2 className="text-xl font-bold text-slate-900 pt-1">{actionGuide.current}</h2>
+                <p className="text-sm text-slate-600 max-w-2xl">{actionGuide.next}</p>
               </div>
 
               <Link
                 to={actionGuide.ctaTo}
-                className="inline-flex items-center justify-center px-5 py-2.5 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90 flex-shrink-0"
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold shadow-sm transition-opacity hover:opacity-90 flex-shrink-0"
                 style={{
                   backgroundColor: 'var(--theme-accent)',
                   color: 'var(--theme-accent-fg)',
                 }}
               >
                 {actionGuide.ctaLabel}
+                <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
 
-            {/* Linear Timeline */}
-            <div className="pt-4 border-t border-[#E5E5E5]">
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                {timelineSteps.map((step) => (
-                  <div
-                    key={step.code}
-                    className={`p-3 rounded-md border ${
-                      step.current
-                        ? 'bg-[#FAFAFA] border-[#111111]'
-                        : step.done
-                          ? 'bg-white border-[#E5E5E5]'
-                          : 'bg-white border-[#E5E5E5] opacity-60'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[11px] font-semibold text-[#666666] tabular-nums">
-                        {step.code}
-                      </span>
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          step.done
-                            ? 'bg-emerald-600'
+            {/* Connected Linear Progress Stepper */}
+            <div className={`pt-5 border-t ${isHeritage ? 'border-[#E7E2D8]' : 'border-slate-200'}`}>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-2 relative">
+                {timelineSteps.map((step, idx) => {
+                  const isCompleted = step.done && !step.current;
+                  return (
+                    <div key={step.code} className="relative flex sm:flex-col items-center sm:text-center gap-2.5 sm:gap-2">
+                      {idx < timelineSteps.length - 1 && (
+                        <div
+                          aria-hidden="true"
+                          className={`hidden sm:block absolute top-4 left-[calc(50%+18px)] right-[calc(-50%+18px)] h-[2px] ${
+                            isCompleted ? 'bg-emerald-500' : isHeritage ? 'bg-[#E7E2D8]' : 'bg-slate-200'
+                          }`}
+                        />
+                      )}
+                      <div
+                        className={`relative z-10 h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold tabular-nums flex-shrink-0 transition-colors ${
+                          isCompleted
+                            ? 'bg-emerald-100 text-emerald-700 border border-emerald-300'
                             : step.current
-                              ? 'bg-amber-500'
-                              : 'bg-neutral-300'
+                              ? 'text-white shadow-sm ring-4'
+                              : 'bg-slate-100 text-slate-400 border border-slate-200'
                         }`}
-                      />
+                        style={
+                          step.current
+                            ? {
+                                backgroundColor: 'var(--theme-accent)',
+                                color: 'var(--theme-accent-fg)',
+                                ['--tw-ring-color' as string]: 'var(--theme-accent-soft)',
+                              }
+                            : undefined
+                        }
+                      >
+                        {isCompleted ? <CheckCircle className="h-4 w-4" /> : step.code}
+                      </div>
+                      <div className="min-w-0">
+                        <span
+                          className={`block text-xs font-semibold truncate ${
+                            step.current
+                              ? 'text-slate-900'
+                              : isCompleted
+                                ? 'text-emerald-800'
+                                : 'text-slate-400'
+                          }`}
+                        >
+                          {step.label}
+                        </span>
+                        {step.current && (
+                          <span
+                            className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                            style={{
+                              backgroundColor: 'var(--theme-accent-soft)',
+                              color: 'var(--theme-accent)',
+                            }}
+                          >
+                            Tahap Saat Ini
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-xs font-semibold text-[#111111]">{step.label}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
             {application?.admin_comments && (
-              <div className="p-4 rounded-lg bg-[#FAFAFA] border border-[#E5E5E5] space-y-1">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#111111]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-amber-900">
+                  <MessageSquare className="h-4 w-4 text-amber-600 flex-shrink-0" />
                   Catatan Panitia
                 </div>
-                <p className="text-sm text-[#666666] whitespace-pre-wrap">{application.admin_comments}</p>
+                <p className="text-sm text-amber-900/90 whitespace-pre-wrap">{application.admin_comments}</p>
               </div>
             )}
 
             {revisionDocs.length > 0 && (
-              <div className="p-4 rounded-lg bg-red-50/60 border border-red-200 space-y-2">
+              <div className="p-4 rounded-xl bg-red-50 border border-red-200 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-red-900">
-                    <span className="h-2 w-2 rounded-full bg-red-600" />
+                    <AlertCircle className="h-4 w-4 text-red-600 flex-shrink-0" />
                     Berkas Perlu Diunggah Ulang ({revisionDocs.length})
                   </div>
                   <Link
                     to="/student/documents"
-                    className="text-xs font-semibold text-red-700 hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 hover:underline"
                   >
-                    Perbaiki Berkas →
+                    Perbaiki Berkas
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
                 <ul className="text-xs text-red-800 space-y-1">
@@ -555,39 +598,56 @@ export const StudentDashboard: React.FC = () => {
           </div>
 
           {/* Card 2: Document & Form Checklist */}
-          <div className="bg-white border border-[#E5E5E5] rounded-lg p-6 flex flex-col justify-between space-y-5">
+          <div className={`p-6 flex flex-col justify-between space-y-5 ${cardClass}`}>
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold text-[#111111]">Kelengkapan Formulir & Berkas</h3>
-                <span className="text-sm font-semibold text-[#111111] tabular-nums">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="h-9 w-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                    style={{
+                      backgroundColor: 'var(--theme-accent-soft)',
+                      color: 'var(--theme-accent)',
+                    }}
+                  >
+                    <FileUp className="h-4 w-4" />
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">Kelengkapan Formulir & Berkas</h3>
+                </div>
+                <span
+                  className="px-2.5 py-1 rounded-full text-xs font-bold tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--theme-accent-soft)',
+                    color: 'var(--theme-accent)',
+                  }}
+                >
                   {completeness}%
                 </span>
               </div>
-              <div className="h-[2px] w-full bg-[#E5E5E5] overflow-hidden">
+              <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
                 <div
-                  className="h-full transition-all"
+                  className="h-full rounded-full transition-all duration-300"
                   style={{ width: `${completeness}%`, backgroundColor: 'var(--theme-accent)' }}
                 />
               </div>
 
-              <ul className="space-y-2.5 text-sm pt-1">
-                <li className="flex items-center justify-between">
-                  <span className="flex items-center gap-2 text-[#666666]">
+              <ul className="space-y-3 text-sm pt-1">
+                <li className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-slate-600">
                     <span
-                      className={`h-1.5 w-1.5 rounded-full ${
+                      className={`h-2 w-2 rounded-full ${
                         completeness === 100 ? 'bg-emerald-600' : 'bg-amber-500'
                       }`}
                     />
                     Data Formulir Pendaftaran
                   </span>
-                  <span className="text-xs font-medium text-[#111111] tabular-nums">
+                  <span className={`px-2 py-0.5 rounded-md text-xs font-semibold tabular-nums ${completeness === 100 ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-700'}`}>
                     {completeness === 100 ? 'Lengkap' : `${completeness}%`}
                   </span>
                 </li>
-                <li className="flex items-center justify-between">
-                  <span className="flex items-center gap-2 text-[#666666]">
+                <li className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-slate-600">
                     <span
-                      className={`h-1.5 w-1.5 rounded-full ${
+                      className={`h-2 w-2 rounded-full ${
                         revisionDocs.length > 0
                           ? 'bg-red-600'
                           : requiredDocs.length > 0 && uploadedRequiredDocs >= requiredDocs.length
@@ -597,56 +657,69 @@ export const StudentDashboard: React.FC = () => {
                     />
                     Berkas Persyaratan Wajib
                   </span>
-                  <span className="text-xs font-medium text-[#111111] tabular-nums">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold tabular-nums">
                     {uploadedRequiredDocs}/{requiredDocs.length} terunggah
                   </span>
                 </li>
-                <li className="flex items-center justify-between">
-                  <span className="flex items-center gap-2 text-[#666666]">
+                <li className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-slate-600">
                     <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        totalGenerated > 0 ? 'bg-emerald-600' : 'bg-neutral-300'
+                      className={`h-2 w-2 rounded-full ${
+                        totalGenerated > 0 ? 'bg-emerald-600' : 'bg-slate-300'
                       }`}
                     />
                     Dokumen Surat Tercetak
                   </span>
-                  <span className="text-xs font-medium text-[#111111] tabular-nums">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold tabular-nums">
                     {totalGenerated} dibuat ({totalDownloaded} diunduh)
                   </span>
                 </li>
               </ul>
             </div>
 
-            <div className="flex items-center gap-2 pt-4 border-t border-[#E5E5E5]">
-              <Link
-                to="/student/application"
-                className="flex-1 text-center px-3 py-2 rounded-lg border border-[#E5E5E5] text-xs font-semibold text-[#111111] hover:bg-[#FAFAFA]"
-              >
+            <div className={`grid grid-cols-3 gap-2 pt-4 border-t ${isHeritage ? 'border-[#E7E2D8]' : 'border-slate-200'}`}>
+              <Link to="/student/application" className={actionBtnClass}>
                 Formulir
               </Link>
-              <Link
-                to="/student/documents"
-                className="flex-1 text-center px-3 py-2 rounded-lg border border-[#E5E5E5] text-xs font-semibold text-[#111111] hover:bg-[#FAFAFA]"
-              >
-                Upload Berkas
+              <Link to="/student/documents" className={actionBtnClass}>
+                Berkas
               </Link>
-              <Link
-                to="/student/generate"
-                className="flex-1 text-center px-3 py-2 rounded-lg border border-[#E5E5E5] text-xs font-semibold text-[#111111] hover:bg-[#FAFAFA]"
-              >
+              <Link to="/student/generate" className={actionBtnClass}>
                 Surat
               </Link>
             </div>
           </div>
 
           {/* Card 3: Interview Schedule */}
-          <div className="bg-white border border-[#E5E5E5] rounded-lg p-6 flex flex-col justify-between space-y-5">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold text-[#111111]">Jadwal Interview</h3>
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111111]">
+          <div className={`p-6 flex flex-col justify-between space-y-5 ${cardClass}`}>
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="h-9 w-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                    style={{
+                      backgroundColor: 'var(--theme-accent-soft)',
+                      color: 'var(--theme-accent)',
+                    }}
+                  >
+                    <Calendar className="h-4 w-4" />
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">Jadwal Interview</h3>
+                </div>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold capitalize ${
+                    interviewRequest?.status === 'approved' ||
+                    interviewRequest?.status === 'completed'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : interviewRequest?.status === 'rejected'
+                        ? 'bg-red-50 border-red-200 text-red-700'
+                        : interviewRequest
+                          ? 'bg-amber-50 border-amber-200 text-amber-800'
+                          : 'bg-slate-100 border-slate-200 text-slate-600'
+                  }`}
+                >
                   <span
-                    className={`h-2 w-2 rounded-full ${
+                    className={`h-1.5 w-1.5 rounded-full ${
                       interviewRequest?.status === 'approved' ||
                       interviewRequest?.status === 'completed'
                         ? 'bg-emerald-600'
@@ -654,7 +727,7 @@ export const StudentDashboard: React.FC = () => {
                           ? 'bg-red-600'
                           : interviewRequest
                             ? 'bg-amber-500'
-                            : 'bg-neutral-300'
+                            : 'bg-slate-400'
                     }`}
                   />
                   {interviewRequest ? interviewRequest.status.replace('_', ' ') : 'Belum dijadwalkan'}
@@ -662,15 +735,15 @@ export const StudentDashboard: React.FC = () => {
               </div>
 
               {interviewRequest ? (
-                <div className="p-3.5 rounded-md bg-[#FAFAFA] border border-[#E5E5E5] space-y-1.5 text-sm">
-                  <p className="font-medium text-[#111111] tabular-nums">
+                <div className={`p-4 space-y-1.5 text-sm ${subCardClass}`}>
+                  <p className="font-semibold text-slate-900 tabular-nums">
                     {formatSafeDate(interviewRequest.proposed_date, 'EEEE, dd MMM yyyy')} ·{' '}
                     {formatSafeTimeRange(
                       interviewRequest.proposed_time_start,
                       interviewRequest.proposed_time_end,
                     )}
                   </p>
-                  <p className="text-xs text-[#666666] capitalize">
+                  <p className="text-xs text-slate-600 capitalize">
                     Metode: {interviewRequest.proposed_type}
                   </p>
                   {interviewRequest.meeting_link && (
@@ -678,16 +751,17 @@ export const StudentDashboard: React.FC = () => {
                       href={interviewRequest.meeting_link}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-block text-xs font-medium underline pt-1"
+                      className="inline-flex items-center gap-1 text-xs font-semibold hover:underline pt-1"
                       style={{ color: 'var(--theme-accent)' }}
                     >
+                      <Video className="h-3.5 w-3.5" />
                       Buka Tautan Meeting
                     </a>
                   )}
                   {(interviewRequest.revision_requested_notes ||
                     interviewRequest.rejection_reason ||
                     interviewRequest.admin_notes) && (
-                    <p className="text-xs text-[#666666] pt-1">
+                    <p className="text-xs text-slate-600 pt-1">
                       {interviewRequest.revision_requested_notes ||
                         interviewRequest.rejection_reason ||
                         interviewRequest.admin_notes}
@@ -695,58 +769,68 @@ export const StudentDashboard: React.FC = () => {
                   )}
                 </div>
               ) : (
-                <p className="text-sm text-[#666666]">
+                <div className={`p-4 text-sm text-slate-600 ${subCardClass}`}>
                   Belum ada pengajuan jadwal interview. Ajukan jadwal setelah formulir dikirim.
-                </p>
+                </div>
               )}
             </div>
 
-            <div className="pt-4 border-t border-[#E5E5E5]">
-              <Link
-                to="/student/interview"
-                className="block text-center px-3.5 py-2 rounded-lg border border-[#E5E5E5] text-xs font-semibold text-[#111111] hover:bg-[#FAFAFA]"
-              >
+            <div className={`pt-4 border-t ${isHeritage ? 'border-[#E7E2D8]' : 'border-slate-200'}`}>
+              <Link to="/student/interview" className={`${actionBtnClass} w-full`}>
                 Kelola Jadwal Interview
+                <ChevronRight className="h-4 w-4" />
               </Link>
             </div>
           </div>
 
           {/* Card 4: Exam & Payment Summary */}
-          <div className="md:col-span-2 bg-white border border-[#E5E5E5] rounded-lg p-6">
+          <div className={`md:col-span-2 p-6 ${cardClass}`}>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-semibold text-[#111111]">Ujian Masuk</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="h-9 w-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                      style={{
+                        backgroundColor: 'var(--theme-accent-soft)',
+                        color: 'var(--theme-accent)',
+                      }}
+                    >
+                      <ClipboardList className="h-4 w-4" />
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900">Ujian Masuk</h3>
+                  </div>
                   <Link
                     to="/student/exams"
-                    className="text-xs font-semibold hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold hover:underline"
                     style={{ color: 'var(--theme-accent)' }}
                   >
-                    Buka Portal Ujian →
+                    Buka Portal Ujian
+                    <ChevronRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
-                <div className="p-3.5 rounded-md bg-[#FAFAFA] border border-[#E5E5E5] flex items-center justify-between">
+                <div className={`p-4 flex items-center justify-between gap-3 ${subCardClass}`}>
                   <div>
-                    <p className="text-sm font-medium text-[#111111]">
+                    <p className="text-sm font-semibold text-slate-900">
                       {examStatus.examTitle || 'Ujian Seleksi'}
                     </p>
-                    <p className="text-xs text-[#666666] mt-0.5 flex items-center gap-1.5">
+                    <p className="text-xs text-slate-600 mt-1 flex items-center gap-1.5">
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ${
+                        className={`h-2 w-2 rounded-full ${
                           examStatus.status === 'passed'
                             ? 'bg-emerald-600'
                             : examStatus.status === 'failed'
                               ? 'bg-red-600'
                               : examStatus.status === 'pending_grading'
                                 ? 'bg-amber-500'
-                                : 'bg-neutral-300'
+                                : 'bg-slate-400'
                         }`}
                       />
                       {examStatus.label}
                     </p>
                   </div>
                   {examStatus.percentage !== null && (
-                    <span className="text-base font-bold text-[#111111] tabular-nums">
+                    <span className="px-3 py-1 rounded-lg bg-white border border-slate-200 text-base font-bold text-slate-900 tabular-nums">
                       {Math.round(examStatus.percentage)}%
                     </span>
                   )}
@@ -754,9 +838,20 @@ export const StudentDashboard: React.FC = () => {
               </div>
 
               <div className="space-y-3">
-                <h3 className="text-base font-semibold text-[#111111]">Pembayaran & Administrasi</h3>
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="h-9 w-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                    style={{
+                      backgroundColor: 'var(--theme-accent-soft)',
+                      color: 'var(--theme-accent)',
+                    }}
+                  >
+                    <DollarSign className="h-4 w-4" />
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">Pembayaran & Administrasi</h3>
+                </div>
                 {paymentRecords.length === 0 ? (
-                  <div className="p-3.5 rounded-md bg-[#FAFAFA] border border-[#E5E5E5] text-xs text-[#666666]">
+                  <div className={`p-4 text-xs text-slate-600 ${subCardClass}`}>
                     Belum ada catatan tagihan administrasi.
                   </div>
                 ) : (
@@ -767,28 +862,34 @@ export const StudentDashboard: React.FC = () => {
                       return (
                         <div
                           key={rec.id}
-                          className="p-3.5 rounded-md bg-[#FAFAFA] border border-[#E5E5E5] flex items-center justify-between gap-3"
+                          className={`p-3.5 flex items-center justify-between gap-3 ${subCardClass}`}
                         >
                           <div>
-                            <p className="text-sm font-medium text-[#111111]">
+                            <p className="text-sm font-semibold text-slate-900">
                               {rec.payment_type === 'entrance_fee'
                                 ? 'Biaya Pendaftaran'
                                 : 'Biaya Administrasi'}
                             </p>
-                            <p className="text-xs text-[#666666] flex items-center gap-1.5 mt-0.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 mt-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                isPaid
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-amber-50 text-amber-800'
+                              }`}
+                            >
                               <span
                                 className={`h-1.5 w-1.5 rounded-full ${
                                   isPaid ? 'bg-emerald-600' : 'bg-amber-500'
                                 }`}
                               />
                               {isPaid ? 'Lunas' : rec.payment_status}
-                            </p>
+                            </span>
                           </div>
                           <div className="text-right tabular-nums">
-                            <p className="text-sm font-semibold text-[#111111]">
+                            <p className="text-sm font-bold text-slate-900">
                               {formatIdr(rec.paid_amount)}
                             </p>
-                            <p className="text-[11px] text-[#666666]">
+                            <p className="text-[11px] text-slate-500">
                               dari {formatIdr(rec.total_amount)}
                             </p>
                           </div>

@@ -49,16 +49,16 @@ export const THEME_REGISTRY: ThemeDefinition[] = [
   },
   {
     id: 'minimalist',
-    name: 'Minimalist School Registration',
-    tagline: 'Editorial & Fokus',
+    name: 'Soft Minimalism',
+    tagline: 'Bersih, Modern & Jelas',
     description:
-      'Desain monokrom bersih berkontras tinggi dengan garis tipis #E5E5E5, satu warna aksen, formulir multi-step 640px, dan dashboard Bento.',
+      'Kanvas abu-abu lembut (#F7F8FA), kartu putih ber-elevasi halus, navigasi sidebar bersih, badge status semantik lembut, dan formulir multi-step terarah.',
     supportsAccentPicker: true,
     defaultAccent: DEFAULT_ACCENT_COLOR,
     accentPresets: ACCENT_PRESETS,
-    previewBg: '#FFFFFF',
-    previewSurface: '#FAFAFA',
-    previewBorder: '#E5E5E5',
+    previewBg: '#F7F8FA',
+    previewSurface: '#FFFFFF',
+    previewBorder: '#E2E8F0',
   },
   {
     id: 'heritage',

@@ -146,6 +146,27 @@ Deno.serve(async (req) => {
       return jsonResponse({ success: true, new_password: passwordToUse });
     }
 
+    if (action === 'set_ban') {
+      const { target_user_id, is_active } = body;
+      if (!target_user_id) {
+        return jsonResponse({ error: 'target_user_id is required' }, 400);
+      }
+      if (target_user_id === auth.user.id) {
+        return jsonResponse({ error: 'Cannot change ban status for yourself' }, 400);
+      }
+
+      const activeFlag = Boolean(is_active);
+      const { error: banError } = await adminClient.auth.admin.updateUserById(target_user_id, {
+        ban_duration: activeFlag ? 'none' : '876000h',
+      });
+
+      if (banError) {
+        return jsonResponse({ error: banError.message }, 400);
+      }
+
+      return jsonResponse({ success: true, is_active: activeFlag });
+    }
+
     return jsonResponse({ error: 'Invalid action' }, 400);
   } catch (err) {
     console.error('admin-users error:', err);

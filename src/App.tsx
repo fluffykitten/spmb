@@ -4,6 +4,7 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
+import { ResetPassword } from './pages/ResetPassword';
 import { SetupAdmin } from './pages/SetupAdmin';
 import { SetupRoute } from './components/SetupRoute';
 import { AdminLayout } from './components/admin/AdminLayout';
@@ -52,6 +53,7 @@ function App() {
               <Route path="/" element={<Landing />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
+              <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/setup" element={<SetupAdmin />} />
               <Route path="/interviewer/:token" element={<InterviewerPortalPage />} />
               <Route path="/interviewer/:token/session/:requestId" element={<InterviewerSessionPublicPage />} />

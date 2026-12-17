@@ -2,6 +2,32 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-17]
+
+### Added
+- **Self-Service Password Reset & Admin Change Password**:
+  - Added `/reset-password` route and page (`src/pages/ResetPassword.tsx`) supporting Supabase `PASSWORD_RECOVERY` links (`Login.tsx` `redirectTo` updated).
+  - Added `<AdminChangePasswordModal />` (`src/components/admin/AdminChangePasswordModal.tsx`) accessible from the `AdminLayout` sidebar footer.
+- **Email Templates Manager & Delivery Logs**:
+  - Added `src/lib/emailTemplateDefaults.ts` and `src/components/admin/EmailTemplatesManager.tsx` with clickable variable chips for all 8 templates, live sandboxed HTML preview, plain-text sync, reset to default, test send, and `email_logs` history tab.
+  - Wired `payment_update` email notification into `src/components/admin/PaymentUpdateModal.tsx`.
+- **Cloudflare Workers Daily Supabase Keep-Alive Cron**:
+  - Added `worker/index.ts` with `scheduled()` cron handler (`0 1 * * *`) pinging Supabase REST and serving `ASSETS`, configured in `wrangler.jsonc` and documented in `.env.example`.
+- **Atomic Registration Number Counter & Trigger**:
+  - Added `supabase/migrations/20261217000001_atomic_registration_number.sql` introducing `registration_number_counters`, `generate_registration_number(UUID)` using `Asia/Jakarta` timezone and `SPMB-<KODE_TAHUN>-<4_DIGIT>` format, and `trg_assign_registration_number` trigger on `applicants`.
+
+### Changed
+- **Soft Minimalism UI & Academic Heritage Navigation**:
+  - Revamped `minimalist` theme into **Soft Minimalism** (`src/lib/themes.ts`, `src/index.css`) with `#F7F8FA` canvas, soft-tinted semantic `StatusBadge`, unified sidebar navigation (`StudentLayout`, `AdminLayout`), 2-column clean `Landing.tsx` hero with right-column contact card (WhatsApp, Email, Instagram), elevated `Login` / `Register` cards, connected stepper on `StudentDashboard`, and clickable chapter pills on `ApplicationForm`.
+- **Default Academic Year**:
+  - Updated default academic year to `2027/2028` (`2728`) in `20261213000003_storage_and_seed.sql`, `Landing.tsx`, `Configuration.tsx`, and `AcademicYearManagement.tsx`.
+- **Admin Configuration & User Management**:
+  - Removed static `StatusManagement` tab and unused `max_quota` input in `Configuration.tsx`, added registration/interview schedule validation, clarified WhatsApp/Instagram inputs, and replaced `alert()` calls with inline banners.
+  - Upgraded `UserManagement.tsx` with `ResetPasswordModal` (custom or unambiguous random password), `PasswordDisplayModal` (copy full login info + WhatsApp share), Indonesian localization, and `set_ban` sync in `supabase/functions/admin-users/index.ts`.
+- **Student Form `localStorage` Drafts & Form Builder Validation**:
+  - Added per-user `localStorage` draft backup/resume (`spmb_application_draft_${userId}`), profile pre-fill, cross-theme DB auto-save, `beforeunload` warning, safe `RegExp` validation, and invalid-step auto-jump in `ApplicationForm.tsx`.
+  - Added Regex validation before save, `nama_lengkap` missing warning, and `beforeunload` protection in `src/pages/admin/FormBuilder.tsx`.
+
 ## [2026-12-15]
 
 ### Added

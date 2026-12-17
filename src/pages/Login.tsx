@@ -81,6 +81,10 @@ export const Login: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (window.location.hash.includes('type=recovery')) {
+      navigate(`/reset-password${window.location.hash}`, { replace: true });
+      return;
+    }
     if (user && profile) {
       if (profile.role === 'admin') {
         navigate('/admin/dashboard');
@@ -133,7 +137,7 @@ export const Login: React.FC = () => {
     setResetSending(true);
     try {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-        redirectTo: `${window.location.origin}/login`,
+        redirectTo: `${window.location.origin}/reset-password`,
       });
 
       if (resetError) {
@@ -152,36 +156,42 @@ export const Login: React.FC = () => {
 
   if (isEditorial) {
     return (
-      <div className={`min-h-screen text-[#111111] flex flex-col ${isHeritage ? 'bg-[#FAF8F5]' : 'bg-white'}`}>
-        <header className="border-b border-[#E5E5E5] bg-white">
-          <div className="max-w-[440px] w-full mx-auto px-4 h-14 flex items-center justify-between">
-            <Link to="/" className="text-sm font-semibold tracking-tight text-[#111111] flex items-center gap-2">
+      <div className={`min-h-screen flex flex-col ${isHeritage ? 'bg-[#FAF8F5] text-[#1C1917]' : 'bg-[#F7F8FA] text-slate-900'}`}>
+        <header className={`border-b bg-white ${isHeritage ? 'border-[#E7E2D8]' : 'border-slate-200'}`}>
+          <div className="max-w-[460px] w-full mx-auto px-4 h-14 flex items-center justify-between">
+            <Link to="/" className="text-sm font-semibold tracking-tight text-slate-900 flex items-center gap-2">
               {logoUrl ? (
                 <img src={logoUrl} alt="Logo" className="h-6 w-6 object-contain" />
               ) : (
                 <span
-                  className="h-2 w-2 rounded-full"
+                  className="h-2.5 w-2.5 rounded-full"
                   style={{ backgroundColor: isHeritage ? '#B08D57' : 'var(--theme-accent)' }}
                 />
               )}
               <span className={isHeritage ? 'font-serif-editorial text-base' : undefined}>Portal SPMB</span>
             </Link>
-            <Link to="/register" className="text-xs font-medium text-[#666666] hover:text-[#111111]">
+            <Link to="/register" className="text-xs font-semibold text-slate-600 hover:text-slate-900">
               Daftar Akun →
             </Link>
           </div>
         </header>
 
         <main className="flex-1 flex items-center justify-center px-4 py-10">
-          <div className={`w-full max-w-[420px] space-y-6 ${isHeritage ? 'bg-white border border-[#E7E2D8] rounded-lg p-6 sm:p-8' : ''}`}>
+          <div
+            className={`w-full max-w-[430px] space-y-6 bg-white p-6 sm:p-8 shadow-sm ${
+              isHeritage
+                ? 'border border-[#E7E2D8] rounded-xl'
+                : 'border border-slate-200 rounded-2xl'
+            }`}
+          >
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-[#111111]">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900">
                 {forgotMode ? 'Reset Password Akun' : 'Masuk ke Portal Pendaftaran'}
               </h1>
               {isHeritage && (
                 <div className="h-[1.5px] w-12 mt-2" style={{ backgroundColor: '#B08D57' }} />
               )}
-              <p className="text-sm text-[#666666] mt-2">
+              <p className="text-sm text-slate-600 mt-2">
                 {forgotMode
                   ? 'Masukkan email terdaftar untuk menerima tautan pengaturan ulang password.'
                   : 'Gunakan email dan password yang telah didaftarkan.'}
@@ -189,14 +199,14 @@ export const Login: React.FC = () => {
             </div>
 
             {infoMessage && (
-              <div className="p-3.5 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] flex items-start gap-2.5 text-sm text-[#111111]">
+              <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 flex items-start gap-2.5 text-sm text-emerald-800">
                 <span className="h-2 w-2 rounded-full bg-emerald-600 mt-1.5 flex-shrink-0" />
                 <span>{infoMessage}</span>
               </div>
             )}
 
             {error && (
-              <div className="p-3.5 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] flex items-start gap-2.5 text-sm text-[#111111]">
+              <div className="p-3.5 rounded-xl border border-red-200 bg-red-50 flex items-start gap-2.5 text-sm text-red-800">
                 <span className="h-2 w-2 rounded-full bg-red-600 mt-1.5 flex-shrink-0" />
                 <span>{error}</span>
               </div>
@@ -205,7 +215,7 @@ export const Login: React.FC = () => {
             {forgotMode ? (
               <form onSubmit={handleResetPassword} className="space-y-5">
                 <div>
-                  <label htmlFor="reset-email" className="block text-sm font-medium text-[#111111] mb-1.5">
+                  <label htmlFor="reset-email" className="block text-sm font-medium text-slate-800 mb-1.5">
                     Email Terdaftar
                   </label>
                   <input
@@ -214,7 +224,7 @@ export const Login: React.FC = () => {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
-                    className="w-full px-3.5 py-2.5 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                    className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 outline-none"
                     placeholder="nama@email.com"
                     disabled={resetSending}
                   />
@@ -223,7 +233,7 @@ export const Login: React.FC = () => {
                 <button
                   type="submit"
                   disabled={resetSending}
-                  className="w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
+                  className="w-full py-2.5 px-4 rounded-xl text-sm font-semibold shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
                   style={{
                     backgroundColor: 'var(--theme-accent)',
                     color: 'var(--theme-accent-fg)',
@@ -238,7 +248,7 @@ export const Login: React.FC = () => {
                     setForgotMode(false);
                     setError('');
                   }}
-                  className="w-full text-center text-sm text-[#666666] hover:text-[#111111] font-medium"
+                  className="w-full text-center text-sm text-slate-600 hover:text-slate-900 font-medium"
                 >
                   Kembali ke halaman Masuk
                 </button>
@@ -246,7 +256,7 @@ export const Login: React.FC = () => {
             ) : (
               <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
-                  <label htmlFor="email" className="block text-sm font-medium text-[#111111] mb-1.5">
+                  <label htmlFor="email" className="block text-sm font-medium text-slate-800 mb-1.5">
                     Email
                   </label>
                   <input
@@ -256,7 +266,7 @@ export const Login: React.FC = () => {
                     onChange={(e) => setEmail(e.target.value)}
                     required
                     autoComplete="email"
-                    className="w-full px-3.5 py-2.5 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                    className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 outline-none"
                     placeholder="nama@email.com"
                     disabled={loading}
                   />
@@ -264,7 +274,7 @@ export const Login: React.FC = () => {
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label htmlFor="password" className="block text-sm font-medium text-[#111111]">
+                    <label htmlFor="password" className="block text-sm font-medium text-slate-800">
                       Password
                     </label>
                     <button
@@ -274,7 +284,7 @@ export const Login: React.FC = () => {
                         setError('');
                         setInfoMessage('');
                       }}
-                      className="text-xs font-medium hover:underline"
+                      className="text-xs font-semibold hover:underline"
                       style={{ color: 'var(--theme-accent)' }}
                     >
                       Lupa password?
@@ -288,14 +298,14 @@ export const Login: React.FC = () => {
                       onChange={(e) => setPassword(e.target.value)}
                       required
                       autoComplete="current-password"
-                      className="w-full px-3.5 py-2.5 pr-11 bg-white border border-[#E5E5E5] rounded-lg text-[#111111] outline-none"
+                      className="w-full px-3.5 py-2.5 pr-11 bg-white border border-slate-300 rounded-xl text-slate-900 outline-none"
                       placeholder="••••••••"
                       disabled={loading}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#666666] hover:text-[#111111]"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900"
                       aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -306,7 +316,7 @@ export const Login: React.FC = () => {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
+                  className="w-full py-2.5 px-4 rounded-xl text-sm font-semibold shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
                   style={{
                     backgroundColor: 'var(--theme-accent)',
                     color: 'var(--theme-accent-fg)',

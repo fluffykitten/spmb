@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { FormBuilder as FormBuilderComponent } from '../../components/admin/FormBuilder';
 import { FormField, defaultFormSchema } from '../../lib/defaultFormSchema';
-import { Save, Upload, Download, RotateCcw, Edit3, FileCode, AlertCircle } from 'lucide-react';
+import { Save, Upload, Download, RotateCcw, Edit3, FileCode, AlertCircle, CheckCircle } from 'lucide-react';
+import { FIELD_NAMES } from '../../lib/fieldConstants';
 
 const ALLOWED_FIELD_TYPES = new Set<FormField['type']>([
   'text',
@@ -42,10 +43,21 @@ export const FormBuilderPage: React.FC = () => {
   const [hasChanges, setHasChanges] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
     fetchFormSchema();
   }, []);
+
+  useEffect(() => {
+    if (!hasChanges) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasChanges]);
 
   const fetchFormSchema = async () => {
     try {
@@ -78,9 +90,24 @@ export const FormBuilderPage: React.FC = () => {
   };
 
   const handleSave = async (schema: FormField[]) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    for (const field of schema) {
+      if (field.validation?.pattern) {
+        try {
+          new RegExp(field.validation.pattern);
+        } catch {
+          setErrorMsg(
+            `Pola validasi (Regex) pada field "${field.label}" (${field.name}) tidak valid. Perbaiki sebelum menyimpan.`
+          );
+          return;
+        }
+      }
+    }
+
     try {
       setSaving(true);
-      setErrorMsg(null);
 
       const { data: existing, error: fetchError } = await supabase
         .from('form_schemas')
@@ -118,12 +145,10 @@ export const FormBuilderPage: React.FC = () => {
       setFormSchema(schema);
       setHasChanges(false);
       setLastSaved(new Date());
-      alert('Form schema berhasil disimpan!');
+      setSuccessMsg('Form schema berhasil disimpan!');
     } catch (error) {
       console.error('Error saving form schema:', error);
-      const message = 'Gagal menyimpan form schema: ' + (error as Error).message;
-      setErrorMsg(message);
-      alert(message);
+      setErrorMsg('Gagal menyimpan form schema: ' + (error as Error).message);
     } finally {
       setSaving(false);
     }
@@ -156,12 +181,13 @@ export const FormBuilderPage: React.FC = () => {
             setFormSchema(schema);
             setSchemaResetKey((k) => k + 1);
             setHasChanges(true);
-            alert('Schema berhasil diimport! Klik "Simpan Sekarang" untuk menyimpan ke database.');
+            setErrorMsg(null);
+            setSuccessMsg('Schema berhasil diimport! Klik "Simpan Sekarang" untuk menyimpan ke database.');
           } else {
-            alert('Format file schema tidak valid atau terdapat nama field duplikat!');
+            setErrorMsg('Format file schema tidak valid atau terdapat nama field duplikat.');
           }
         } catch (error) {
-          alert('Gagal membaca file: ' + (error as Error).message);
+          setErrorMsg('Gagal membaca file import: ' + (error as Error).message);
         }
       };
       reader.readAsText(file);
@@ -237,6 +263,23 @@ export const FormBuilderPage: React.FC = () => {
           >
             Coba Lagi
           </button>
+        </div>
+      )}
+
+      {successMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex items-start gap-3">
+          <CheckCircle className="h-5 w-5 text-emerald-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-emerald-800">{successMsg}</p>
+        </div>
+      )}
+
+      {!formSchema.some((f) => f.name === FIELD_NAMES.NAMA_LENGKAP) && (
+        <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-amber-900">
+            <strong>Peringatan:</strong> Field dengan nama sistem <code>{FIELD_NAMES.NAMA_LENGKAP}</code>{' '}
+            tidak ditemukan. Field ini digunakan oleh Dashboard Admin, Export Excel, dan notifikasi WhatsApp/Email.
+          </p>
         </div>
       )}
 
